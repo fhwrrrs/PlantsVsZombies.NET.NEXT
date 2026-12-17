@@ -405,6 +405,7 @@ namespace Sexy
             else
             {
                 theRes.mPath = mDefaultPath + text;
+                if (OperatingSystem.IsLinux()) theRes.mPath = theRes.mPath.Replace('\\', '/');
             }
             Dictionary<string, string>.Enumerator enumerator = theElement.mAttributes.GetEnumerator();
             string text2 = mDefaultIdPrefix;

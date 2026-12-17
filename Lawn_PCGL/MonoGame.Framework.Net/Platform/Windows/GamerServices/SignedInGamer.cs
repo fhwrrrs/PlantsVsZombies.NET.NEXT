@@ -76,6 +76,8 @@ namespace Microsoft.Xna.Framework.GamerServices
         public SignedInGamer()
         {
             
+            // The upstream offline-authentication delegate is a no-op; legacy BeginInvoke is not supported by .NET on Linux.
+            if (OperatingSystem.IsLinux()) { DoAuthentication(); return; }
             var result = BeginAuthentication(null, null);	
             EndAuthentication( result );
         }

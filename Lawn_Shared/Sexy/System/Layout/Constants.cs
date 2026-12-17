@@ -14,7 +14,7 @@ namespace Sexy
             Constants.Board_Offset_AspectRatio_Correction = 0;
             Constants.Loaded = true;
             Constants.BackBufferSize = new Point(320, 480);
-            Constants.ImageSubPath = "\\320x480\\";
+            Constants.ImageSubPath = OperatingSystem.IsLinux() ? "/320x480/" : "\\320x480\\";
             Constants.BOARD_WIDTH = 480;
             Constants.BOARD_HEIGHT = 320;
             Constants.BOARD_EDGE = 72;
@@ -583,7 +583,7 @@ namespace Sexy
             }
             Constants.Loaded = true;
             Constants.BackBufferSize = new Point(480, 800);
-            Constants.ImageSubPath = "\\480x800\\";
+            Constants.ImageSubPath = OperatingSystem.IsLinux() ? "/480x800/" : "\\480x800\\";
             Constants.BOARD_WIDTH = 800;
             Constants.BOARD_HEIGHT = 480;
             Constants.BOARD_EDGE = 50;
@@ -1145,7 +1145,7 @@ namespace Sexy
             }
             Constants.Loaded = true;
             Constants.BackBufferSize = new Point(600, 1000);
-            Constants.ImageSubPath = "\\600x1000\\";
+            Constants.ImageSubPath = OperatingSystem.IsLinux() ? "/600x1000/" : "\\600x1000\\";
             Constants.BOARD_WIDTH = 1000;
             Constants.BOARD_HEIGHT = 600;
             Constants.BOARD_EDGE = 50;

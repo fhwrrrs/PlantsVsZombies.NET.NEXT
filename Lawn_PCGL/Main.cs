@@ -195,7 +195,9 @@ namespace Sexy
             LawnMod.IronPyInteractive.PyHub.CustRoot = AppDomain.CurrentDomain.BaseDirectory;
             if (mGameConfig.mIronpythonEnabled! ?? true == true)
             {
-                LawnMod.IronPyInteractive.Serve();
+                // The Linux port supports local mods without opening a network script console.
+                if (OperatingSystem.IsLinux()) LawnMod.IronPyInteractive.PyHub.Initialize();
+                else LawnMod.IronPyInteractive.Serve();
             }
             else 
             {
