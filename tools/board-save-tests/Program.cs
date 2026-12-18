@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Lawn;
 
 class Program
@@ -17,7 +18,49 @@ class Program
         throw new InvalidOperationException("Expected an I/O error");
     }
 
-    static void Main()
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RLimit { public ulong Soft, Hard; }
+    [DllImport("libc", SetLastError = true)] private static extern int getrlimit(int resource, out RLimit limit);
+    [DllImport("libc", SetLastError = true)] private static extern int setrlimit(int resource, ref RLimit limit);
+    [DllImport("libc")] private static extern IntPtr signal(int number, IntPtr handler);
+
+    static void KernelFileLimit(string temp)
+    {
+        // Make writes fail partway through in this test process only, while leaving
+        // the host's actual disk space, all other processes and user files alone.
+        Check(OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64,
+            "Kernel file-limit test requires Linux x64");
+        const int resourceFileSize = 1;
+        const int signalFileSize = 25;
+        var store = new BoardSaveStore(temp, "docs/userdata/game2_11.dat");
+        var tiny = Enumerable.Repeat((byte)'g', 512).ToArray();
+        var large = new byte[100_000];
+        foreach (var source in Enum.GetValues<BoardSaveSource>())
+            store.Write(source, tiny);
+        Check(getrlimit(resourceFileSize, out var original) == 0, "read per-process file limit");
+        var limited = original;
+        limited.Soft = Math.Min(original.Soft, 16 * 1024UL);
+        var previousHandler = signal(signalFileSize, (IntPtr)1); // SIG_IGN
+        try
+        {
+            Check(setrlimit(resourceFileSize, ref limited) == 0, "apply per-process file limit");
+            foreach (var source in Enum.GetValues<BoardSaveSource>())
+            {
+                FilesystemError(() => store.Write(source, large));
+                Check(store.Read(source).SequenceEqual(tiny), "OS write error preserved original");
+            }
+            Check(!Directory.EnumerateFiles(temp, "*.tmp-*", SearchOption.AllDirectories).Any(),
+                "no temporary files left by partial kernel writes");
+        }
+        finally
+        {
+            setrlimit(resourceFileSize, ref original);
+            signal(signalFileSize, previousHandler);
+        }
+        Console.WriteLine("All previous snapshots survived the Linux kernel write failure.");
+    }
+
+    static void Main(string[] args)
     {
         string temp = Directory.CreateTempSubdirectory("pvz-board-save-test-").FullName;
         try
@@ -67,6 +110,8 @@ class Program
             Check(!File.Exists(store.PathFor(normal)) && !File.Exists(store.PathFor(copy)) && !File.Exists(store.PathFor(auto)),
                 "keep finished snapshots out of the next game");
             Check(Directory.GetFiles(archive).Length == 3, "do not clear previously archived sources");
+            if (args.Contains("--linux-file-limit"))
+                KernelFileLimit(temp);
         }
         finally { Directory.Delete(temp, recursive: true); }
 

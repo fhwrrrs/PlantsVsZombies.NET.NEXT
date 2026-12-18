@@ -72,8 +72,16 @@ namespace Lawn
             {
                 using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    output.Write(bytes);
-                    output.Flush(flushToDisk: true);
+                    try
+                    {
+                        output.Write(bytes);
+                        output.Flush(flushToDisk: true);
+                    }
+                    catch (ArgumentOutOfRangeException e)
+                    {
+                        // The OS may map a filesystem size/rlimit error to this type.
+                        throw new IOException("The filesystem rejected the snapshot length.", e);
+                    }
                 }
                 File.Move(temp, target, overwrite: true);
             }

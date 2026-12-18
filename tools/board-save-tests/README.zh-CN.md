@@ -8,3 +8,5 @@
 - PCGL 目录顺序：`-storage=路径` > 自定义 JSON 的 `storage_path` > 程序 JSON 的 `storage_path` > 程序目录。PCDX 保留原有 `-storage` > 程序目录。相对路径以启动命令工作目录为基准。错误目录不回退；CLI 不覆盖常用 PCGL 配置。游戏素材始终从安装目录读取。Linux 脚本可从别的目录调用，例如 `/path/to/publish/run-linux.sh -storage=./isolated`。
 
 执行 `dotnet run --project tools/board-save-tests/BoardSaveTests.csproj`。不需要游戏资源，只操作自动生成的临时目录。验证独立文件、旧档保留、失败清理、完整备份和计时边界；运行时 UI 验证需另备 PCGL 资源。
+
+Linux x64 可在测试命令后加 `-- --linux-file-limit`：只给测试进程设置文件大小上限，复现内核中途写入失败，验证三个已有文件仍完全相同；不填满用户硬盘。
