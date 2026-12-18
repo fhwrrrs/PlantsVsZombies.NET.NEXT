@@ -16,7 +16,10 @@ namespace Lawn
             {
                 throw new Exception("Board Level does not match player level.");
             }
-            mApp.mGameScene = (GameScenes)b.ReadLong();
+            var savedScene = (GameScenes)b.ReadLong();
+            if (savedScene != GameScenes.Playing)
+                throw new System.IO.InvalidDataException("The saved board was not in a playable scene.");
+            mApp.mGameScene = savedScene;
             Board.mPeashootersPlanted = b.ReadLong();
             mNomNomNomAchievementTracker = b.ReadBoolean();
             mNoFungusAmongUsAchievementTracker = b.ReadBoolean();
@@ -968,21 +971,41 @@ namespace Lawn
 
         public void SaveGame(string theFilePath)
         {
-            GlobalMembersSaveGame.LawnSaveGame(this, theFilePath);
+            var store = new BoardSaveStore(mApp.applicationStoragePath, theFilePath);
+            if (!GlobalMembersSaveGame.TryWriteBoard(this, store, BoardSaveSource.Normal, out string error))
+                mApp.QueueBoardSaveError(error);
         }
 
         public bool LoadGame(string theFilePath)
         {
-            if (!GlobalMembersSaveGame.LawnLoadGame(this, theFilePath))
+            try
             {
-                Debug.Log(DebugType.Warn, $"{this.GetType()}: Loading of gamemode {mApp?.mGameMode}:\"{TodStringFile.TodStringTranslate(mLevelStr ?? string.Empty)}\" ({(int)mApp?.mGameMode}:{mLevel}) from path {theFilePath} has been failed. Creating a backup and clear...");
+                return TryLoadBoardBytes(new BoardSaveStore(mApp.applicationStoragePath, theFilePath).Read(BoardSaveSource.Normal), out _);
+            }
+            catch (Exception error) when (BoardSaveStore.IsFileError(error))
+            {
+                Debug.Log(DebugType.Warn, "Cannot read board save: " + error.Message);
                 return false;
             }
-            LoadBackgroundImages();
-            ResetFPSStats();
-            UpdateLayers();
-            Debug.Log(DebugType.Info, $"{this.GetType()}: Loaded gamemode {mApp?.mGameMode}:\"{TodStringFile.TodStringTranslate(mLevelStr ?? string.Empty)}\" ({(int)mApp?.mGameMode}:{mLevel})");
-            return true;
+        }
+
+        internal bool TryLoadBoardBytes(byte[] data, out string error)
+        {
+            if (!GlobalMembersSaveGame.TryReadBoard(this, data, out error))
+                return false;
+            try
+            {
+                LoadBackgroundImages();
+                ResetFPSStats();
+                UpdateLayers();
+                Debug.Log(DebugType.Info, $"{this.GetType()}: Loaded gamemode {mApp?.mGameMode}:\"{TodStringFile.TodStringTranslate(mLevelStr ?? string.Empty)}\" ({(int)mApp?.mGameMode}:{mLevel})");
+                return true;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                error = exception.Message;
+                return false;
+            }
         }
 
         public void InitLevel()
@@ -1250,11 +1273,6 @@ namespace Lawn
             mLevelFadeCount = 1000;
             mApp.mLastLevelStats.Reset();
             mChallenge.StartLevel();
-            if (mApp.IsSurvivalMode() && mChallenge.mSurvivalStage > 0)
-            {
-                string savedGameName = LawnCommon.GetSavedGameName(mApp.mGameMode, (int)mApp.mPlayerInfo.mId);
-                mApp.EraseFile(savedGameName);
-            }
             if (mApp.IsSurvivalMode() && mChallenge.mSurvivalStage > 0)
             {
                 FreezeEffectsForCutscene(false);
@@ -3629,20 +3647,53 @@ namespace Lawn
 
         public void TryToSaveGame()
         {
+            if (!TrySaveManually(out string error))
+                mApp.QueueBoardSaveError(error);
+        }
+
+        internal bool TrySaveManually(out string error)
+        {
+            error = null;
+            if (!NeedSaveGame() || mApp.BoardSaveChoicePending)
+                return true;
             ClearCursor();
-            string savedGameName = LawnCommon.GetSavedGameName(mApp.mGameMode, (int)mApp.mPlayerInfo.mId);
-            if (NeedSaveGame())
+            if (mBoardFadeOutCounter >= 0)
             {
-                Debug.Log(DebugType.Info, $"{this.GetType()}: Saving gamemode {mApp?.mGameMode}:\"{TodStringFile.TodStringTranslate(mLevelStr ?? string.Empty)}\" ({(int)mApp?.mGameMode}:{mLevel})");
-                if (mBoardFadeOutCounter >= 0)
-                {
-                    CompleteEndLevelSequenceForSaving();
-                    return;
-                }
-                Common.MkDir(GlobalStaticVars.GetDocumentsDir() + "userdata");
-                mApp.mMusic.GameMusicPause(true);
-                SaveGame(savedGameName);
-                SurvivalSaveScore();
+                CompleteEndLevelSequenceForSaving();
+                return true;
+            }
+            mApp.mMusic.GameMusicPause(true);
+            var store = mApp.CurrentBoardSaveStore();
+            if (!GlobalMembersSaveGame.TryWriteBoard(this, store, BoardSaveSource.Normal, out error))
+                return false;
+            Debug.Log(DebugType.Info, $"{GetType()}: Saved gamemode {mApp.mGameMode} ({(int)mApp.mGameMode}:{mLevel})");
+            LeaderBoardComm.RecordResult(LeaderboardGameMode.Adventure, (int)mApp.mPlayerInfo.mZombiesKilled);
+            SurvivalSaveScore();
+            return true;
+        }
+
+        private readonly ActiveSnapshotClock snapshotClock = new();
+        private bool automaticErrorReported;
+
+        internal void UpdateAutomaticSnapshot()
+        {
+            // Count real game-host updates, not accelerated Board updates, and
+            // wait for a stable gameplay boundary without changing the cursor.
+            bool active = NeedSaveGame() && !mPaused && mApp.GetDialogCount() == 0
+                && mApp.mBoardResult == BoardResult.None && mApp.mCrazyDaveState == CrazyDaveState.Off
+                && mBoardFadeOutCounter < 0 && !mLevelComplete && mNextSurvivalStageCounter <= 0;
+            bool stable = mCursorObject?.mCursorType == CursorType.Normal && mApp.mWidgetManager.mDownButtons == 0;
+            if (!snapshotClock.Tick(active, stable))
+                return;
+            if (GlobalMembersSaveGame.TryWriteBoard(this, mApp.CurrentBoardSaveStore(), BoardSaveSource.Automatic, out string error))
+            {
+                automaticErrorReported = false;
+                Debug.Log(DebugType.Info, $"{GetType()}: Saved automatic snapshot for {mApp.mGameMode}");
+            }
+            else if (!automaticErrorReported)
+            {
+                automaticErrorReported = true;
+                mApp.QueueBoardSaveError("Automatic snapshot failed: " + error);
             }
         }
 
@@ -9968,7 +10019,6 @@ namespace Lawn
 
         public bool SaveToFile(Sexy.Buffer b)
         {
-            LeaderBoardComm.RecordResult(LeaderboardGameMode.Adventure, (int)mApp.mPlayerInfo.mZombiesKilled);
             try
             {
                 b.WriteLong(this.mLevel);

@@ -114,7 +114,7 @@ namespace Sexy
 
         private void Main_Exiting(object sender, ExitingEventArgs e)
         {
-            GlobalStaticVars.gSexyAppBase.AppExit();
+            GlobalStaticVars.gSexyAppBase?.AppExit();
         }
 
         internal string FetchApplicationStoragePath()
@@ -169,11 +169,17 @@ namespace Sexy
             };
         }
 
-        protected override void OnExiting(object sender, ExitingEventArgs args) 
+        protected override void OnExiting(object sender, ExitingEventArgs args)
         {
+            if (GlobalStaticVars.gLawnApp is LawnApp app && !app.PrepareBoardSaveForWindowExit())
+            {
+                args.Cancel = true;
+                return;
+            }
 #if LAWNMOD
             LawnMod.IronPyInteractive.Stop();
 #endif
+            base.OnExiting(sender, args);
         }
 
         protected override void LoadContent()

@@ -144,7 +144,12 @@ namespace Lawn
             for (int i = 0; i <= 123; i++)
             {
                 theFileName = LawnCommon.GetSavedGameName((GameMode)i, (int)mId);
-                GlobalStaticVars.gSexyAppBase.EraseFile(theFileName);
+                var store = new BoardSaveStore(GlobalStaticVars.gSexyAppBase.applicationStoragePath, theFileName);
+                try { store.ClearCompletedSlot(); }
+                catch (Exception error) when (BoardSaveStore.IsFileError(error))
+                {
+                    Debug.Log(DebugType.Warn, "Could not clear all files for a deleted player's slot: " + error.Message);
+                }
             }
         }
 

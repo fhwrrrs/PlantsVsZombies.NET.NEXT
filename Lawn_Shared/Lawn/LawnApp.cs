@@ -12,7 +12,7 @@ using Sexy.TodLib;
 
 namespace Lawn
 {
-    public/*internal*/ class LawnApp : SexyAppBase
+    public/*internal*/ partial class LawnApp : SexyAppBase
     {
         public PlayerInfo mPlayerInfo
         {
@@ -743,17 +743,19 @@ namespace Lawn
             }
         }
 
-        public void KillBoard()
+        public void KillBoard() => KillBoard(preserveStoredGame: false);
+
+        private void KillBoard(bool preserveStoredGame)
         {
             FinishModelessDialogs();
             KillSeedChooserScreen();
             if (mBoard != null)
             {
-                if (mBoard.mLevelComplete || (mGameScene == GameScenes.ZombiesWon && mBoardResult == BoardResult.Lost || mBoardResult == BoardResult.Won) || mBoardResult == BoardResult.Cheat)
+                if (!preserveStoredGame && mPlayerInfo != null && (mBoard.mLevelComplete
+                    || (mGameScene == GameScenes.ZombiesWon && mBoardResult == BoardResult.Lost)
+                    || mBoardResult is BoardResult.Won or BoardResult.Cheat))
                 {
-                    var savedGameName = LawnCommon.GetSavedGameName(mGameMode, (int)mPlayerInfo.mId);
-                    Debug.Log(DebugType.Info, $"{this.GetType()}: Erasing {savedGameName} as the level {mGameMode} has {mBoardResult}.");
-                    base.EraseFile(savedGameName);
+                    ClearCompletedBoardSave();
                 }
                 mBoard.DisposeBoard();
                 mWidgetManager.RemoveWidget(mBoard);
@@ -762,9 +764,11 @@ namespace Lawn
             }
         }
 
-        public void MakeNewBoard()
+        public void MakeNewBoard() => MakeNewBoard(preserveStoredGame: false);
+
+        private void MakeNewBoard(bool preserveStoredGame)
         {
-            KillBoard();
+            KillBoard(preserveStoredGame);
             mBoard = new Board(this);
             mBoard.Resize(Constants.Board_Offset_AspectRatio_Correction, 0, mWidth, mHeight);
             mWidgetManager.AddWidget(mBoard);
@@ -783,20 +787,8 @@ namespace Lawn
 
         public bool TryLoadGame()
         {
-            string savedGameName = LawnCommon.GetSavedGameName(mGameMode, (int)mPlayerInfo.mId);
             mMusic.StopAllMusic();
-            if (base.FileExists(savedGameName))
-            {
-                MakeNewBoard();
-                if (mBoard.LoadGame(savedGameName))
-                {
-                    mFirstTimeGameSelector = false;
-                    DoContinueDialog();
-                    return true;
-                }
-                KillBoard();
-            }
-            return false;
+            return ContinueOrOfferRecovery(resumeBackground: false);
         }
 
         internal override void NewGame()
@@ -812,26 +804,11 @@ namespace Lawn
 
         public bool RestoreGame()
         {
-            string savedGameName = LawnCommon.GetSavedGameName(mRestoreGameMode, (int)mPlayerInfo.mId);
+            if (!HasBoardSave(mRestoreGameMode))
+                return false;
             mMusic.StopAllMusic();
-            if (base.FileExists(savedGameName))
-            {
-                mGameMode = mRestoreGameMode;
-                MakeNewBoard();
-                if (mBoard.LoadGame(savedGameName))
-                {
-                    if (mBoard.mNextSurvivalStageCounter != 1)
-                    {
-                        string savedGameName2 = LawnCommon.GetSavedGameName(mRestoreGameMode, (int)mPlayerInfo.mId);
-                        base.EraseFile(savedGameName2);
-                    }
-                    mBoard.Pause(false);
-                    DoPauseDialog();
-                    return true;
-                }
-                KillBoard();
-            }
-            return false;
+            mGameMode = mRestoreGameMode;
+            return ContinueOrOfferRecovery(resumeBackground: true);
         }
 
         public void RestartLoopingSounds()
@@ -899,8 +876,12 @@ namespace Lawn
             {
                 return;
             }
-            string savedGameName = LawnCommon.GetSavedGameName(mGameMode, (int)mPlayerInfo.mId);
-            base.EraseFile(savedGameName);
+            if (!theLookForSavedGame && !TryArchiveCurrentBoard(out string storageError))
+            {
+                BeginBoardRecovery("Old files could not be protected.",
+                    storageError, canKeepPlaying: mBoard != null);
+                return;
+            }
             NewGame();
             if (mGameMode == GameMode.ChallengeZenGarden && !mPlayerInfo.mZenGardenTutorialComplete)
             {
@@ -1242,7 +1223,9 @@ namespace Lawn
             }
             if (!mShutdown)
             {
-                for (int i = 0; i < 60; i++)
+                bool preserveOnShutdown = BoardSaveChoicePending;
+                bool saveBoardOnShutdown = !preserveOnShutdown && !boardSaveHandledForWindowExit;
+                for (int i = 0; i <= BoardRecoveryDialogId; i++)
                 {
                     KillDialog(i);
                 }
@@ -1250,8 +1233,9 @@ namespace Lawn
                 {
                     mBoardResult = BoardResult.QuitApp;
                     mWidgetManager.mDownButtons = 0;
-                    mBoard.TryToSaveGame();
-                    KillBoard();
+                    if (saveBoardOnShutdown)
+                        mBoard.TryToSaveGame();
+                    KillBoard(preserveStoredGame: preserveOnShutdown);
                     WriteCurrentUserConfig();
                 }
                 mProfileMgr.Save();
@@ -1539,8 +1523,12 @@ namespace Lawn
                     return;
                 case 22:
                     KillDialog(22);
+                    if (!mBoard.TrySaveManually(out string saveError))
+                    {
+                        BeginBoardRecovery("The game could not finish saving.", saveError, canKeepPlaying: true);
+                        return;
+                    }
                     mBoardResult = BoardResult.Quit;
-                    mBoard.TryToSaveGame();
                     DoBackToMain();
                     return;
                 case 23:
@@ -1774,6 +1762,7 @@ namespace Lawn
                 }
                 CheckForGameEnd();
             }
+            UpdateBoardRecovery();
             //Console.WriteLine(perfTimer.Elapsed.TotalMilliseconds);
         }
 
@@ -3573,8 +3562,7 @@ namespace Lawn
 
         public bool SaveFileExists()
         {
-            string savedGameName = LawnCommon.GetSavedGameName(GameMode.Adventure, (int)mPlayerInfo.mId);
-            return base.FileExists(savedGameName);
+            return HasBoardSave(GameMode.Adventure);
         }
 
         public void Vibrate(TimeSpan? vibrationTime = null)

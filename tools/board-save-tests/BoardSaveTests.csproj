@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Lawn_Shared/Lawn/System/Save/BoardSaveStore.cs" Link="BoardSaveStore.cs" />
+    <Compile Include="../../Lawn_Shared/Lawn/System/Save/DesktopStoragePath.cs" Link="DesktopStoragePath.cs" />
+  </ItemGroup>
+</Project>
