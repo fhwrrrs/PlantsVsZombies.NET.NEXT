@@ -459,7 +459,7 @@ namespace Lawn
                 mBodyHealth = 1350;
                 mAnimFrames = 2;
                 mAnimTicksPerFrame = 8;
-                mPosX = Constants.WIDE_BOARD_WIDTH + RandomNumbers.NextNumber(10) + 20;
+                mPosX = Constants.WIDE_BOARD_WIDTH + RandomNumbers.NextNumber(10);
                 aRenderOffset = 8;
                 PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_drive, ReanimLoopType.Loop, 0, 12f);
                 mZombieRect = new TRect(0, -13, 153, 140);
@@ -8124,28 +8124,32 @@ namespace Lawn
 
         public void UpdateZamboni()//3update
         {
-            if (mPosX > 400f && !mFlatTires)
+            // The original curve and ice limits use PC lawn X; this port stores board X with left padding.
+            int boardOffset = Constants.BOARD_EXTRA_ROOM;
+            float lawnX = mPosX - boardOffset;
+            if (lawnX > 400f && !mFlatTires)
             {
-                mVelX = TodCommon.TodAnimateCurveFloat(700, 300, (int)mPosX, 0.25f, 0.05f, TodCurves.Linear);
+                float progress = ((int)lawnX - 700) / -400f;
+                // The original stores progress as float, then evaluates with a wider intermediate.
+                mVelX = progress <= 0f ? 0.25f : progress >= 1f ? 0.05f
+                    : (float)(0.25d + ((double)0.05f - 0.25d) * progress);
             }
             else if (mFlatTires && mVelX > 0.0005f)
             {
                 mVelX -= 0.0005f;
             }
-            int num_v = (int)mPosX + 118;
-            if (mBoard.StageHasRoof())
+            int iceStartX = 800 + boardOffset;
+            int iceX = Math.Max((int)((double)lawnX + 118.0), mBoard.StageHasRoof() ? 500 : 25) + boardOffset;
+            // Inactive ice starts at the same lawn edge in every port layout.
+            if (mBoard.mIceTimer[mRow] == 0)
             {
-                num_v = Math.Max(num_v, 500);
+                mBoard.mIceMinX[mRow] = iceStartX;
             }
-            else
+            if (iceX < mBoard.mIceMinX[mRow])
             {
-                num_v = Math.Max(num_v, 25);
+                mBoard.mIceMinX[mRow] = iceX;
             }
-            if (num_v < mBoard.mIceMinX[mRow])
-            {
-                mBoard.mIceMinX[mRow] = num_v;
-            }
-            if (num_v < 860)
+            if (iceX < iceStartX)
             {
                 mBoard.mIceTimer[mRow] = 3000;
                 if (mApp.mGameMode == GameMode.ChallengeBobsledBonanza)
@@ -9597,13 +9601,18 @@ namespace Lawn
             {
                 return;
             }
-            if (IsWalkingBackwards() && mPosX > 900f)
+            float rightEdge = mZombieType == ZombieType.Zamboni ? 850f + Constants.BOARD_EXTRA_ROOM : 900f;
+            if (IsWalkingBackwards() && mPosX > rightEdge)
             {
                 DieNoLoot(false);
                 return;
             }
             int board_EDGE = Constants.BOARD_EDGE;
-            if (mZombieType == ZombieType.Gargantuar || mZombieType == ZombieType.RedeyeGargantuar)
+            if (mZombieType == ZombieType.Zamboni)
+            {
+                board_EDGE = -175 + Constants.BOARD_EXTRA_ROOM;
+            }
+            else if (mZombieType == ZombieType.Gargantuar || mZombieType == ZombieType.RedeyeGargantuar)
             {
                 board_EDGE = Constants.BOARD_EDGE;
             }
@@ -9611,11 +9620,7 @@ namespace Lawn
             {
                 board_EDGE = Constants.BOARD_EDGE;
             }
-            else if (mZombieType == ZombieType.Catapult || mZombieType == ZombieType.Football || mZombieType == ZombieType.Zamboni)
-            {
-                board_EDGE = Constants.BOARD_EDGE;
-            }
-            else if (mZombieType == ZombieType.Zamboni)
+            else if (mZombieType == ZombieType.Catapult || mZombieType == ZombieType.Football)
             {
                 board_EDGE = Constants.BOARD_EDGE;
             }

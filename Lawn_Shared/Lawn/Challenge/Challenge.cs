@@ -1473,12 +1473,54 @@ namespace Lawn
             newBeghouledBoardState.PrepareForReuse();
         }
 
+        // PC 1.0.0.1051 has independent MT19937 streams for survival rosters
+        // and initial grave placement. Only use them in Survival Endless;
+        // other modes keep the port's existing RNG behavior.
+        internal sealed class Pc1051LevelRandom
+        {
+            private readonly uint[] state = new uint[624];
+            private int index = 624;
+
+            public Pc1051LevelRandom(int seed)
+            {
+                state[0] = seed == 0 ? 4357u : unchecked((uint)seed);
+                for (int i = 1; i < state.Length; i++)
+                    state[i] = unchecked(1812433253u * (state[i - 1] ^ (state[i - 1] >> 30)) + (uint)i);
+            }
+
+            public int Next(int ceiling)
+            {
+                if (index == state.Length)
+                {
+                    for (int i = 0; i < state.Length; i++)
+                    {
+                        uint bits = (state[i] & 0x80000000u) | (state[(i + 1) % state.Length] & 0x7fffffffu);
+                        state[i] = state[(i + 397) % state.Length] ^ (bits >> 1)
+                            ^ ((bits & 1u) == 0 ? 0u : 0x9908b0dfu);
+                    }
+                    index = 0;
+                }
+
+                uint value = state[index++];
+                value ^= value >> 11;
+                value ^= (value << 7) & 0x9d2c5680u;
+                value ^= (value << 15) & 0xefc60000u;
+                value ^= value >> 18;
+                return (int)((value & 0x7fffffffu) % (uint)ceiling);
+            }
+        }
+
         public void InitZombieWavesSurvival()
         {
             mBoard.mZombieAllowed[0] = true;
             int levelRandSeed = mBoard.GetLevelRandSeed();
-            RandomNumbers.Seed(levelRandSeed);
-            if ((int)RandomNumbers.NextNumber(5f) == 0)
+            bool endless = mApp.IsSurvivalEndless(mApp.mGameMode);
+            var rosterRandom = endless ? new Pc1051LevelRandom(levelRandSeed) : null;
+            if (!endless)
+            {
+                RandomNumbers.Seed(levelRandSeed);
+            }
+            if ((rosterRandom?.Next(5) ?? (int)RandomNumbers.NextNumber(5f)) == 0)
             {
                 mBoard.mZombieAllowed[5] = true;
             }
@@ -1489,7 +1531,8 @@ namespace Lawn
             int i = Math.Min(mSurvivalStage + 1, 9);
             while (i > 0)
             {
-                ZombieType zombieType = (ZombieType)RandomNumbers.NextNumber((int)ZombieType.ZombieTypesCount);
+                const int typeCount = (int)ZombieType.ZombieTypesCount;
+                ZombieType zombieType = (ZombieType)(rosterRandom?.Next(typeCount) ?? RandomNumbers.NextNumber(typeCount));
                 if (mBoard.mZombieAllowed[(int)zombieType])
                 {
                     continue;
@@ -1505,7 +1548,7 @@ namespace Lawn
                     continue;
                 }
 
-                if (!mBoard.StageHasRoof() && !mApp.IsSurvivalEndless(mApp.mGameMode) && zombieType == ZombieType.Bungee)
+                if (!mBoard.StageHasRoof() && !endless && zombieType == ZombieType.Bungee)
                 {
                     continue;
                 }

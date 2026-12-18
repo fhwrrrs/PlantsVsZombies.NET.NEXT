@@ -1613,7 +1613,8 @@ namespace Lawn
             }
             if (mCurrentWave == mNumWaves - 1 && !mApp.IsContinuousChallenge())
             {
-                mRiseFromGraveCounter = 210;
+                // The PC final-wave reinforcement starts after 200 game updates.
+                mRiseFromGraveCounter = mApp.IsSurvivalEndless(mApp.mGameMode) ? 200 : 210;
             }
             if (IsFlagWave(mCurrentWave))
             {
@@ -4894,6 +4895,21 @@ namespace Lawn
 
         public void AddGraveStones(int theGridX, int theCount)
         {
+            AddGraveStones(theGridX, theCount, null);
+        }
+
+        private void AddInitialEndlessGraveStones(int levelRandSeed)
+        {
+            var layoutRandom = new Challenge.Pc1051LevelRandom(levelRandSeed);
+            AddGraveStones(4, 1, layoutRandom);
+            AddGraveStones(5, 1, layoutRandom);
+            AddGraveStones(6, 2, layoutRandom);
+            AddGraveStones(7, 2, layoutRandom);
+            AddGraveStones(8, 3, layoutRandom);
+        }
+
+        private void AddGraveStones(int theGridX, int theCount, Challenge.Pc1051LevelRandom layoutRandom)
+        {
             if (!doAddGraveStones)
             {
                 return;
@@ -4902,7 +4918,7 @@ namespace Lawn
             int i = 0;
             while (i < theCount)
             {
-                int theGridY = RandomNumbers.NextNumber(Constants.MAX_GRIDSIZEY);
+                int theGridY = layoutRandom?.Next(Constants.MAX_GRIDSIZEY) ?? RandomNumbers.NextNumber(Constants.MAX_GRIDSIZEY);
                 if (CanAddGraveStoneAt(theGridX, theGridY))
                 {
                     AddAGraveStone(theGridX, theGridY);
@@ -6838,7 +6854,11 @@ namespace Lawn
                 }
             }
             int levelRandSeed = GetLevelRandSeed();
-            RandomNumbers.Seed(levelRandSeed);
+            // The PC starts a local layout stream here, not a new gameplay stream.
+            if (!mApp.IsSurvivalEndless(mApp.mGameMode))
+            {
+                RandomNumbers.Seed(levelRandSeed);
+            }
             if (StageHasGraveStones())
             {
                 if (mApp.mGameMode == GameMode.ChallengeGraveDanger)
@@ -6859,6 +6879,10 @@ namespace Lawn
                         AddGraveStones(6, 1);
                         AddGraveStones(7, 1);
                         AddGraveStones(8, 2);
+                    }
+                    else if (mApp.mGameMode == GameMode.SurvivalEndlessStage2)
+                    {
+                        AddInitialEndlessGraveStones(levelRandSeed);
                     }
                     else if (!mApp.IsAdventureMode() && !mApp.IsQuickPlayMode())
                     {
