@@ -32,5 +32,6 @@ namespace Lawn
         ChangeUser,
         ChallengePageSurvival,
         ChallengePageLimbo,
+        ExtraEndlessSurvival,
     }
 }

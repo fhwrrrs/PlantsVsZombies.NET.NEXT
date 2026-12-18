@@ -1892,8 +1892,18 @@ namespace Lawn
 
         public void ShowChallengeScreen(ChallengePage thePage)
         {
+            ShowChallengeScreen(thePage, false);
+        }
+
+        internal void ShowExtraEndlessScreen()
+        {
+            ShowChallengeScreen(ChallengePage.Survival, true);
+        }
+
+        private void ShowChallengeScreen(ChallengePage thePage, bool extraEndlessOnly)
+        {
             mGameScene = GameScenes.Challenge;
-            mChallengeScreen = new ChallengeScreen(this, thePage);
+            mChallengeScreen = new ChallengeScreen(this, thePage, extraEndlessOnly);
             mChallengeScreen.Resize(0, 0, mWidth, mHeight);
             mWidgetManager.AddWidget(mChallengeScreen);
             mWidgetManager.BringToBack(mChallengeScreen);
