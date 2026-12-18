@@ -151,7 +151,7 @@ namespace Sexy
 
         internal string FetchApplicationStoragePath()
         {
-            return applicationStoragePath ?? AppContext.BaseDirectory;
+            return applicationStoragePath;
         }
 
 #if LAWNMOD
@@ -167,26 +167,9 @@ namespace Sexy
 
         protected override void Initialize()
         {
-            if (mGameConfig.mStoragePath is not null)
-            {
-                string path = Environment.ExpandEnvironmentVariables(mGameConfig.mStoragePath!);
-                bool flag = true;
-                if (!Directory.Exists(path))
-                {
-                    try
-                    {
-                        Directory.CreateDirectory(path);
-                        flag = true;
-                    }
-                    catch (Exception)
-                    {
-                        mGameConfig.mStoragePath = null;
-                        flag = false;
-                    }
-                }
-                if (flag)
-                    Directory.SetCurrentDirectory(path);
-            }
+            // Raw Content resources are relative to the installation, not the storage override.
+            mResolvedStoragePath ??= DesktopStoragePath.Prepare(mGameConfig.mStoragePath, Directory.GetCurrentDirectory());
+            Directory.SetCurrentDirectory(AppContext.BaseDirectory);
             base.Window.OrientationChanged += new EventHandler<EventArgs>(Window_OrientationChanged);
             Main.GamerServicesComp = new GamerServicesComponent(this);
             base.Components.Add(Main.GamerServicesComp);
@@ -240,8 +223,11 @@ namespace Sexy
 
         private void SaveGameConfiguration()
         {
+            if (mStorageOverrideFromCommandLine)
+                return; // Isolated CLI runs must not persist a profile/path to the normal config.
             if (mGameConfig.mCustomConfigPath is not null)
-                SyncGameConfigFromJson(mGameConfig - new LawnGameConfig() { mCustomConfigPath = "" }, Environment.ExpandEnvironmentVariables(mGameConfig.mCustomConfigPath), true);
+                SyncGameConfigFromJson(mGameConfig - new LawnGameConfig() { mCustomConfigPath = "" },
+                    mResolvedCustomConfigPath ?? Environment.ExpandEnvironmentVariables(mGameConfig.mCustomConfigPath), true);
             else
                 SyncGameConfigFromJson(mGameConfig, Path.Join(AppDomain.CurrentDomain.BaseDirectory, "config.json"), true);
         }
@@ -676,7 +662,10 @@ namespace Sexy
         private GamePadState previousGamepadState = default(GamePadState);
         private MouseState previousMouseState = default(MouseState);
         private KeyboardState previousKeyboardState;
-        public string applicationStoragePath => mGameConfig.mStoragePath is not null ? Environment.ExpandEnvironmentVariables(mGameConfig.mStoragePath) : null;
+        internal string mResolvedStoragePath;
+        internal string mResolvedCustomConfigPath;
+        internal bool mStorageOverrideFromCommandLine;
+        public string applicationStoragePath => mResolvedStoragePath ?? AppContext.BaseDirectory;
 
         public int ironPythonPort => mGameConfig.mIronpythonPort ?? 8080;
 

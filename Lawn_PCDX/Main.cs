@@ -119,7 +119,7 @@ namespace Sexy
 
         internal string FetchApplicationStoragePath()
         {
-            return applicationStoragePath ?? AppContext.BaseDirectory;
+            return applicationStoragePath;
         }
 
 #if LAWNMOD
@@ -514,7 +514,8 @@ namespace Sexy
 
         private WidgetManager mWidgetManager;
 
-        public string applicationStoragePath => mGameConfig.mStoragePath is not null ? Environment.ExpandEnvironmentVariables(mGameConfig.mStoragePath) : null;
+        internal string mResolvedStoragePath;
+        public string applicationStoragePath => mResolvedStoragePath ?? AppContext.BaseDirectory;
 
         public int ironPythonPort => mGameConfig.mIronpythonPort ?? 8080;
 
