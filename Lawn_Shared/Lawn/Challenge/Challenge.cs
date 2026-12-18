@@ -981,7 +981,7 @@ namespace Lawn
             {
                 UpdateSlotMachine();
             }
-            if (mApp.mGameMode == GameMode.ChallengeSpeed && speedBoardCounter++ % 3 == 0)
+            if (mApp.mGameMode == GameMode.ChallengeSpeed)
             {
                 mBoard.UpdateGame();
             }
@@ -5931,7 +5931,6 @@ namespace Lawn
 
         private static TodWeightedGridArray[] aPicks;
 
-        private int speedBoardCounter;
 
         private string slotMachineMessage;
 

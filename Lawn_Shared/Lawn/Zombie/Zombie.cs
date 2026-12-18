@@ -4844,12 +4844,13 @@ namespace Lawn
             mBodyReanimID.mClip = false;
             if (!IsImmobilizied())
             {
+                int beforeMoveX = mX, homeTestX = HomeTestX();
                 UpdateActions();
                 UpdateZombiePosition();
                 CheckIfPreyCaught();
                 CheckForPool();
                 CheckForHighGround();
-                CheckForBoardEdge();
+                CheckForBoardEdge(mX == beforeMoveX ? homeTestX : HomeTestX());
             }
             if (mZombieType == ZombieType.Boss)
             {
@@ -9595,40 +9596,37 @@ namespace Lawn
             }
         }
 
-        public void CheckForBoardEdge()//3update
+        // The PC home test reads the integer position from before this step's
+        // movement. Truncate in PC board coordinates, not after adding the
+        // extra left margin (they differ for sub-pixel positions near home).
+        private int HomeTestX()
+        {
+            return mX == (int)mPosX
+                ? (int)(mPosX - Constants.BOARD_EXTRA_ROOM)
+                : mX - Constants.BOARD_EXTRA_ROOM;
+        }
+
+        public void CheckForBoardEdge() => CheckForBoardEdge(HomeTestX());
+
+        private void CheckForBoardEdge(int boardX)
         {
             if (mZombieType == ZombieType.Boss)
             {
                 return;
             }
-            float rightEdge = mZombieType == ZombieType.Zamboni ? 850f + Constants.BOARD_EXTRA_ROOM : 900f;
-            if (IsWalkingBackwards() && mPosX > rightEdge)
+            if (IsWalkingBackwards() && mPosX > 850f + Constants.BOARD_EXTRA_ROOM)
             {
                 DieNoLoot(false);
                 return;
             }
-            int board_EDGE = Constants.BOARD_EDGE;
-            if (mZombieType == ZombieType.Zamboni)
+            int edge = mZombieType switch
             {
-                board_EDGE = -175 + Constants.BOARD_EXTRA_ROOM;
-            }
-            else if (mZombieType == ZombieType.Gargantuar || mZombieType == ZombieType.RedeyeGargantuar)
-            {
-                board_EDGE = Constants.BOARD_EDGE;
-            }
-            else if (mZombieType == ZombieType.Polevaulter)
-            {
-                board_EDGE = Constants.BOARD_EDGE;
-            }
-            else if (mZombieType == ZombieType.Catapult || mZombieType == ZombieType.Football)
-            {
-                board_EDGE = Constants.BOARD_EDGE;
-            }
-            else if (mZombieType == ZombieType.BackupDancer || mZombieType == ZombieType.Dancer || mZombieType == ZombieType.Snorkel)
-            {
-                board_EDGE = Constants.BOARD_EDGE;
-            }
-            if (mX <= board_EDGE && mHasHead)
+                ZombieType.BackupDancer or ZombieType.Dancer or ZombieType.Snorkel => -130,
+                ZombieType.Gargantuar or ZombieType.RedeyeGargantuar or ZombieType.Polevaulter => -150,
+                ZombieType.Catapult or ZombieType.Football or ZombieType.Zamboni => -175,
+                _ => -100,
+            };
+            if (boardX <= edge && mHasHead)
             {
                 if (mApp.IsIZombieLevel())
                 {
@@ -9639,7 +9637,7 @@ namespace Lawn
                     mBoard.ZombiesWon(this);
                 }
             }
-            if (mX <= board_EDGE + 70 && !mHasHead)
+            if (boardX <= edge + 70 && !mHasHead)
             {
                 TakeDamage(1800, 9U);
             }

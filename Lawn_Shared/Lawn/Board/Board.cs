@@ -1632,7 +1632,7 @@ namespace Lawn
             if (mCurrentWave == mNumWaves - 1 && !mApp.IsContinuousChallenge())
             {
                 // The PC final-wave reinforcement starts after 200 game updates.
-                mRiseFromGraveCounter = mApp.IsSurvivalEndless(mApp.mGameMode) ? 200 : 210;
+                mRiseFromGraveCounter = 200;
             }
             if (IsFlagWave(mCurrentWave))
             {
