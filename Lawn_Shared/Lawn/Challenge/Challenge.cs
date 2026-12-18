@@ -277,10 +277,14 @@ namespace Lawn
                 {
                     return;
                 }
-                if (mApp.mGameMode == GameMode.ChallengeZombiquarium)
-                    mName = ChallengeScreen.AquariumDefinition.mChallengeName;
-                else
-                    mName = ChallengeScreen.gChallengeDefs[mApp.mGameMode - GameMode.SurvivalNormalStage1].mChallengeName;
+                // Definition list position is not the serialized mode: Quick Play and the
+                // out-of-order aquarium record must never borrow each other's label.
+                var def = Array.Find(ChallengeScreen.gChallengeDefs, d => d.mChallengeMode == mApp.mGameMode);
+                if (def != null)
+                    mName = def.mChallengeName;
+                else if (mApp.IsQuickPlayMode())
+                    mName = TodStringFile.TodStringTranslate("[LEVEL]") + " " +
+                        mApp.GetStageString(mApp.mGameMode - GameMode.QuickplayStart + 1);
             }
         }
 
