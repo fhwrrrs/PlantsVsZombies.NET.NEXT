@@ -30,7 +30,7 @@ class Combat : Sexy.Main
         a = GlobalStaticVars.gLawnApp;
         if (ran || a?.mLoadingThreadCompleted != true || a.mTitleScreen?.mLoadingThreadComplete != true) return;
         ran = true;
-        if (a.mProfileMgr.GetNumProfiles() != 0 || Path.GetFullPath(".") != Scratch)
+        if (a.mProfileMgr.GetNumProfiles() != 0 || Path.GetFullPath(a.applicationStoragePath) != Scratch)
             throw new InvalidOperationException("Isolation check failed.");
         a.mPlayerInfo = a.mProfileMgr.AddProfile("CombatQA");
         a.mPlayerInfo.SetLevel(3);
