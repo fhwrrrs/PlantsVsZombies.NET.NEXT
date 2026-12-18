@@ -1138,7 +1138,7 @@ namespace Lawn
 
         public void ShowShovel()
         {
-            if (mApp.IsWhackAZombieLevel() || mApp.IsWallnutBowlingLevel() || mApp.mGameMode == GameMode.ChallengeBeghouled || mApp.mGameMode == GameMode.ChallengeBeghouledTwist || mApp.IsIZombieLevel() || mApp.mGameMode == GameMode.ChallengeZenGarden || mApp.mGameMode == GameMode.TreeOfWisdom || mApp.mGameMode == GameMode.TreeOfWisdom)
+            if (mApp.IsWhackAZombieLevel() || mApp.IsWallnutBowlingLevel() || mApp.mGameMode == GameMode.ChallengeBeghouled || mApp.mGameMode == GameMode.ChallengeBeghouledTwist || mApp.IsIZombieLevel() || mApp.mGameMode == GameMode.ChallengeZenGarden || mApp.mGameMode == GameMode.ChallengeZombiquarium || mApp.mGameMode == GameMode.TreeOfWisdom)
             {
                 return;
             }

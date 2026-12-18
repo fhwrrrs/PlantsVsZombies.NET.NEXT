@@ -837,6 +837,16 @@ namespace Lawn
                 break;
             }
             }
+            if (IsOnBoard() && mApp.mGameMode == GameMode.ChallengeZombiquarium)
+            {
+                PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_aquarium_swim,
+                    ReanimLoopType.Loop, 0, TodCommon.RandRangeFloat(8f, 10f));
+                mZombieHeight = ZombieHeight.Zombiquarium;
+                mZombiePhase = ZombiePhase.ZombiquariumDrift;
+                mPhaseCounter = 200;
+                mBodyHealth = 200;
+                mSummonCounter = TodCommon.RandRangeInt(200, 400);
+            }
             if (mApp.IsLittleTroubleLevel() && (IsOnBoard() || theFromWave == GameConstants.ZOMBIE_WAVE_CUTSCENE))
             {
                 mScaleZombie = 0.5f;
@@ -3031,7 +3041,7 @@ namespace Lawn
             {
                 return;
             }
-            if (mApp.IsIZombieLevel())
+            if (mApp.mGameMode == GameMode.ChallengeZombiquarium || mApp.IsIZombieLevel())
             {
                 return;
             }
@@ -9619,7 +9629,12 @@ namespace Lawn
                 DieNoLoot(false);
                 return;
             }
-            int edge = mZombieType switch
+            // Aquarium pets use tank coordinates; do not apply the mobile lawn margin.
+            bool aquariumPet = mApp.mGameMode == GameMode.ChallengeZombiquarium
+                && mZombieHeight == ZombieHeight.Zombiquarium;
+            if (aquariumPet)
+                boardX = mX;
+            int edge = aquariumPet ? -130 : mZombieType switch
             {
                 ZombieType.BackupDancer or ZombieType.Dancer or ZombieType.Snorkel => -130,
                 ZombieType.Gargantuar or ZombieType.RedeyeGargantuar or ZombieType.Polevaulter => -150,
@@ -10273,11 +10288,10 @@ namespace Lawn
             {
                 float num8 = aTargetGridItem.mPosX + num2 - (mPosX + num4);
                 float num9 = aTargetGridItem.mPosY + num3 - (mPosY + num5);
-                float num10 = mVelZ;
-                num10 = (float)Math.Atan2(num9, num8);
-                if (num10 < 0f)
+                mVelZ = (float)Math.Atan2(num9, num8);
+                if (mVelZ < 0f)
                 {
-                    num10 += 6.2831855f;
+                    mVelZ += GlobalMembersSexyMath.SEXYMATH_2PI;
                 }
                 mZombiePhase = ZombiePhase.ZombiquariumAccel;
                 return true;

@@ -2964,7 +2964,7 @@ namespace Lawn
 
         public int GetNumTrophies(ChallengePage thePage)
         {
-            int num = 0;
+            int num = thePage == ChallengePage.Challenge && HasBeatenChallenge(GameMode.ChallengeZombiquarium) ? 1 : 0;
             for (int i = 1; i < 69; i++)
             {
                 ChallengeDefinition challengeDefinition = ChallengeScreen.gChallengeDefs[i - 1];

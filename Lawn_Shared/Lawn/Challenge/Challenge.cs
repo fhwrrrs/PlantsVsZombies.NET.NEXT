@@ -277,7 +277,10 @@ namespace Lawn
                 {
                     return;
                 }
-                mName = ChallengeScreen.gChallengeDefs[mApp.mGameMode - GameMode.SurvivalNormalStage1].mChallengeName;
+                if (mApp.mGameMode == GameMode.ChallengeZombiquarium)
+                    mName = ChallengeScreen.AquariumDefinition.mChallengeName;
+                else
+                    mName = ChallengeScreen.gChallengeDefs[mApp.mGameMode - GameMode.SurvivalNormalStage1].mChallengeName;
             }
         }
 
@@ -336,6 +339,12 @@ namespace Lawn
 
         public void StartLevel()
         {
+            if (mApp.mGameMode == GameMode.ChallengeZombiquarium)
+            {
+                mBoard.DisplayAdvice("[ADVICE_ZOMBIQUARIUM_CLICK_TO_FEED]", MessageStyle.HintTallFast, AdviceType.ZombiquariumClickToFeed);
+                ZombiquariumSpawnSnorkel();
+                ZombiquariumSpawnSnorkel();
+            }
             if (mApp.IsWhackAZombieLevel())
             {
                 mBoard.mCursorObject.mCursorType = CursorType.Hammer;
@@ -945,6 +954,8 @@ namespace Lawn
             {
                 return;
             }
+            if (mApp.mGameMode == GameMode.ChallengeZombiquarium)
+                ZombiquariumUpdate();
             if (mBoard.HasConveyorBeltSeedBank())
             {
                 UpdateConveyorBelt();
@@ -2535,9 +2546,11 @@ namespace Lawn
             mBoard.mLevelAwardSpawned = true;
             mApp.mBoardResult = BoardResult.Won;
             mApp.PlayFoley(FoleyType.SpawnSun);
-            mBoard.AddCoin((int)num, (int)num2, theCoinType, CoinMotion.Coin);
+            Coin award = mBoard.AddCoin((int)num, (int)num2, theCoinType, CoinMotion.Coin);
             mApp.AddTodParticle(400f, 300f, 400000, ParticleEffect.ScreenFlash);
-            if (!mApp.IsIZombieLevel())
+            if (mApp.mGameMode == GameMode.ChallengeZombiquarium)
+                award.Collect();
+            else if (!mApp.IsIZombieLevel())
             {
                 int count = mBoard.mZombies.Count;
                 for (int i = 0; i < count; i++)
@@ -3642,7 +3655,7 @@ namespace Lawn
                 mBoard.ZombiesWon(null);
                 return;
             }
-            if (!mBoard.mAdvice.IsBeingDisplayed() && !mBoard.mHelpDisplayed[49])
+            if (!mBoard.mAdvice.IsBeingDisplayed() && !mBoard.mHelpDisplayed[(int)AdviceType.ZombiquariumCollectSun])
             {
                 string theAdvice = TodCommon.TodReplaceNumberString("[ADVICE_ZOMBIQUARIUM_COLLECT_SUN]", "{SCORE}", GameConstants.ZOMBIQUARIUM_WINNING_SCORE);
                 mBoard.DisplayAdvice(theAdvice, MessageStyle.HintTallFast, AdviceType.ZombiquariumCollectSun);

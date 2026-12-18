@@ -229,6 +229,14 @@ namespace Lawn
                     {
                         throw new Exception("User profile: Save check number mismatch");
                     }
+                    // Legacy completed-Adventure profiles had a 19-game ceiling. Inserting the
+                    // aquarium at card eight must not hide a card they could already play.
+                    if (mFinishedAdventure > 0 && mMiniGamesUnlockable == 19)
+                    {
+                        mMiniGamesUnlockable = GameConstants.MINI_GAME_COUNT;
+                        if (mMiniGamesUnlocked >= 8 && mMiniGamesUnlocked <= 19)
+                            mMiniGamesUnlocked++;
+                    }
                     Main.RunWhenLocked = mRunWhileLocked;
                     result = true;
                 }

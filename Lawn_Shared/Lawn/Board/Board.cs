@@ -1091,7 +1091,12 @@ namespace Lawn
                 seedPacket.mX = 0;
                 seedPacket.mPacketType = SeedType.None;
             }
-            if (mApp.IsSlotMachineLevel())
+            if (mApp.mGameMode == GameMode.ChallengeZombiquarium)
+            {
+                mSeedBank.mSeedPackets[0].SetPacketType(SeedType.ZombiquariumSnorkel, SeedType.None);
+                mSeedBank.mSeedPackets[1].SetPacketType(SeedType.ZombiquariumTrophy, SeedType.None);
+            }
+            else if (mApp.IsSlotMachineLevel())
             {
                 Debug.ASSERT(mSeedBank.mNumPackets == 3);
                 mSeedBank.mSeedPackets[0].SetPacketType(SeedType.Sunflower, SeedType.None);
@@ -2049,7 +2054,9 @@ namespace Lawn
                 MouseDownWithTool(x, y, theClickCount, mCursorObject.mCursorType, false);
                 return;
             }
-            if (mApp.mGameMode == GameMode.ChallengeZombiquarium)
+            if (mApp.mGameMode == GameMode.ChallengeZombiquarium && theClickCount > 0 &&
+                mApp.mGameScene == GameScenes.Playing && !mPaused && theHitResult.mObjectType != GameObjectType.Seedpacket &&
+                !mMenuButton.IsMouseOver() && !HasLevelAwardDropped())
             {
                 mChallenge.ZombiquariumMouseDown(x, y);
             }
@@ -9421,7 +9428,8 @@ namespace Lawn
                 if (mBackground == BackgroundType.Zombiquarium)
                 {
                     mApp.DelayLoadZenGardenBackground("DelayLoad_Zombiquarium");
-                    mApp.DelayLoadZenGardenBackground("DelayLoad_GreenHouseOverlay");
+                    if (mApp.mGameMode == GameMode.ChallengeZenGarden)
+                        mApp.DelayLoadZenGardenBackground("DelayLoad_GreenHouseOverlay");
                     return;
                 }
                 if (mBackground == BackgroundType.MushroomGarden)

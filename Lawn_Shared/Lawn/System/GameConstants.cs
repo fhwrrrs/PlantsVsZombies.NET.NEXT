@@ -771,7 +771,7 @@ namespace Lawn
 
         public const int PRICE_MULTIPLIER = 10;
 
-        public const int MINI_GAME_COUNT = 19;
+        public const int MINI_GAME_COUNT = 20;
 
         public const int I_ZOMBIE_LEVEL_COUNT = 10;
 

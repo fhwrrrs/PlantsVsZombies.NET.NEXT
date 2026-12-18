@@ -374,7 +374,7 @@ namespace Lawn
             g.DrawImage(Resources.IMAGE_SELECTORSCREEN_QUICKPLAY_BACKGROUND, Constants.QUICKPLAY_ORIGIN_X, 0);
             g.DrawImage(AtlasResources.IMAGE_TROPHY, Constants.QUICKPLAY_ORIGIN_X + Constants.BOARD_WIDTH - 155, Constants.BOARD_HEIGHT - 50);
             int num = mApp.GetNumTrophies(ChallengePage.Challenge) + mApp.GetNumTrophies(ChallengePage.Puzzle);
-            int num2 = 37;
+            int num2 = GameConstants.MINI_GAME_COUNT + 18;
             if (cachedTrophyStringCount != num)
             {
                 cachedTrophyString = num.ToString() + "/" + num2.ToString();
