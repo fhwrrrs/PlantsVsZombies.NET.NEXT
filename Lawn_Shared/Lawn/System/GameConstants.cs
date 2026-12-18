@@ -859,7 +859,7 @@ namespace Lawn
 
         public const int WAKE_UP_TIME = 100;
 
-        public const int SEEDBANK_MAX = 9;
+        public const int SEEDBANK_MAX = 10;
 
         public const int SLOT_MACHINE_TIME = 400;
 

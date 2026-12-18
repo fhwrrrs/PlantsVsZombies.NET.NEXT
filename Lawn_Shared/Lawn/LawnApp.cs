@@ -3408,20 +3408,7 @@ namespace Lawn
                     {
                         mPlayerInfo.mNeedsMessageOnGameSelector = true;
                         mPlayerInfo.mMiniGamesUnlockable = (int)GameMode.MiniGameCount;
-                        int num = 0;
-                        if (HasBeatenChallenge(GameMode.ChallengeWarAndPeas))
-                        {
-                            num++;
-                        }
-                        if (HasBeatenChallenge(GameMode.ChallengeWallnutBowling))
-                        {
-                            num++;
-                        }
-                        if (HasBeatenChallenge(GameMode.ChallengeSlotMachine))
-                        {
-                            num++;
-                        }
-                        mPlayerInfo.mMiniGamesUnlocked += num;
+                        UpdateMiniGameUnlockCount(GetNumTrophies(ChallengePage.Challenge));
                     }
                 }
                 else
@@ -3505,19 +3492,12 @@ namespace Lawn
                 else
                 {
                     flag = !HasBeatenChallenge(mGameMode);
-                    int currentChallengeIndex2 = GetCurrentChallengeIndex();
-                    mPlayerInfo.mChallengeRecords[currentChallengeIndex2]++;
-                    if (mPlayerInfo.mMiniGamesUnlocked < mPlayerInfo.mMiniGamesUnlockable)
+                    int previousTrophies = GetNumTrophies(ChallengePage.Challenge);
+                    mPlayerInfo.mChallengeRecords[GetCurrentChallengeIndex()]++;
+                    int trophies = GetNumTrophies(ChallengePage.Challenge);
+                    if (flag && trophies > previousTrophies && UpdateMiniGameUnlockCount(trophies) && HasFinishedAdventure())
                     {
-                        mPlayerInfo.mMiniGamesUnlocked++;
-                    }
-                    if (flag && HasFinishedAdventure())
-                    {
-                        int numTrophies2 = GetNumTrophies(ChallengePage.Challenge);
-                        if (numTrophies2 <= 17)
-                        {
-                            mPlayerInfo.mHasNewMiniGame = true;
-                        }
+                        mPlayerInfo.mHasNewMiniGame = true;
                     }
                 }
             }
@@ -3528,6 +3508,16 @@ namespace Lawn
             }
             WriteCurrentUserConfig();
             return flag;
+        }
+
+        // PC 1.0.0.1051 exposes the first three cards, then one for each
+        // distinct mini-game trophy. Do not relock cards opened by older builds.
+        private bool UpdateMiniGameUnlockCount(int trophies)
+        {
+            int available = Math.Min(mPlayerInfo.mMiniGamesUnlockable, 3 + trophies);
+            if (available <= mPlayerInfo.mMiniGamesUnlocked) return false;
+            mPlayerInfo.mMiniGamesUnlocked = available;
+            return true;
         }
 
         public bool CanDoDaisyMode()

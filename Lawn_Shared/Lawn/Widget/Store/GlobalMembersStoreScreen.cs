@@ -13,10 +13,7 @@ namespace Lawn
             if (theItemType == StoreItem.STORE_ITEM_PACKET_UPGRADE)
             {
                 g.DrawImage(AtlasResources.IMAGE_STORE_PACKETUPGRADE, aPosX - Constants.StoreScreen_PacketUpgrade_X, aPosY + Constants.StoreScreen_PacketUpgrade_Y);
-                if (aQuantity > 9)
-                {
-                    aQuantity = 9;
-                }
+                aQuantity = Math.Min(aQuantity, GameConstants.SEEDBANK_MAX);
                 string text;
                 if (!GlobalMembersStoreScreen.seedNumberUpgradeCache.TryGetValue(aQuantity, out text))
                 {

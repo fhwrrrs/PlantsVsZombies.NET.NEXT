@@ -635,7 +635,7 @@ namespace Lawn
             }
             if (theStoreItem == StoreItem.STORE_ITEM_PACKET_UPGRADE)
             {
-                return mApp.mPlayerInfo.mPurchases[21] >= 3;
+                return mApp.mPlayerInfo.mPurchases[21] >= GameConstants.SEEDBANK_MAX - 6;
             }
             if (theStoreItem == StoreItem.STORE_ITEM_FERTILIZER || theStoreItem == StoreItem.STORE_ITEM_BUG_SPRAY)
             {
@@ -714,7 +714,7 @@ namespace Lawn
                     {
                         return 2000;
                     }
-                    return 2000;
+                    return 8000;
                 case StoreItem.STORE_ITEM_POOL_CLEANER:
                     return 100;
                 case StoreItem.STORE_ITEM_ROOF_CLEANER:

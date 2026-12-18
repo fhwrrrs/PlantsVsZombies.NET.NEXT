@@ -159,7 +159,7 @@ namespace Lawn
             mScoreNextMowerCounter = b.ReadLong();
             mShowShovel = b.ReadBoolean();
             mSeedBank = new SeedBank();
-            mSeedBank.LoadFromFile(b);
+            if (!mSeedBank.LoadFromFile(b)) throw new System.IO.InvalidDataException("Invalid seed bank in board snapshot.");
             mSodPosition = b.ReadLong();
             mSpecialGraveStoneX = b.ReadLong();
             mSpecialGraveStoneY = b.ReadLong();
@@ -200,7 +200,7 @@ namespace Lawn
                     mZombiesInWave[num13, num14] = (ZombieType)b.ReadLong();
                 }
             }
-            if (b.ReadLong() != SAVE_CHECK_NUMBER)
+            if (!mSeedBank.ReadBoardExtension(b) || b.ReadLong() != SAVE_CHECK_NUMBER)
             {
                 throw new Exception("Check number mismatch while loading.");
             }
@@ -3830,7 +3830,7 @@ namespace Lawn
             {
                 return 3;
             }
-            int num = mApp.mPlayerInfo.mPurchases[21] + 6;
+            int num = 6 + Math.Clamp(mApp.mPlayerInfo.mPurchases[21], 0, GameConstants.SEEDBANK_MAX - 6);
             int seedsAvailable = mApp.GetSeedsAvailable();
             if (seedsAvailable < num)
             {
@@ -4940,6 +4940,11 @@ namespace Lawn
             else if (aNumPackets == 8)
             {
                 num += (int)Constants.InvertAndScale(5f);
+            }
+            else if (aNumPackets == 10)
+            {
+                // Keep the final packet fully inside even the 480x320 mobile layout.
+                num = Math.Min(num, (mApp.mHeight - num) / (aNumPackets - 1));
             }
             return theIndex * num;
         }
@@ -10139,7 +10144,7 @@ namespace Lawn
                 }
                 b.WriteLong(mScoreNextMowerCounter);
                 b.WriteBoolean(mShowShovel);
-                mSeedBank.SaveToFile(b);
+                if (!mSeedBank.SaveToFile(b)) throw new System.IO.InvalidDataException("Cannot serialize seed bank.");
                 b.WriteLong(mSodPosition);
                 b.WriteLong(mSpecialGraveStoneX);
                 b.WriteLong(mSpecialGraveStoneY);
@@ -10173,6 +10178,7 @@ namespace Lawn
                         b.WriteLong((int)mZombiesInWave[num4, num5]);
                     }
                 }
+                if (!mSeedBank.WriteBoardExtension(b)) throw new System.IO.InvalidDataException("Cannot serialize tenth seed packet.");
                 b.WriteLong(SAVE_CHECK_NUMBER);
             }
             catch (Exception ex)
