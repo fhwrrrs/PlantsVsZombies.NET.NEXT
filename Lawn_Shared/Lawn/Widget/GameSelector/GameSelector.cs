@@ -22,6 +22,10 @@ namespace Lawn
             mMoreWaysToPlayButton = GameButton.MakeNewButton(101, this, "", null, AtlasResources.IMAGE_REANIM_SELECTORSCREEN_MOREWAYS, AtlasResources.IMAGE_REANIM_SELECTORSCREEN_MOREWAYS_HIGHLIGHT, AtlasResources.IMAGE_REANIM_SELECTORSCREEN_MOREWAYS_HIGHLIGHT);
             mMoreWaysToPlayButton.Resize(Constants.MAIN_MENU_ORIGIN_X + Constants.GameSelector_MiniGameButton_X, Constants.GameSelector_MiniGameButton_Y, AtlasResources.IMAGE_REANIM_SELECTORSCREEN_MOREWAYS.mWidth, AtlasResources.IMAGE_REANIM_SELECTORSCREEN_MOREWAYS.mHeight);
             mMoreWaysToPlayButton.mClip = false;
+            mExtraEndlessButton = GameButton.MakeButton((int)GameSelectorButtons.ExtraEndlessSurvival, this,
+                ChallengeScreen.ExtraEndlessTitle);
+            mExtraEndlessButton.Resize(Constants.MAIN_MENU_ORIGIN_X + Constants.BOARD_WIDTH / 40,
+                Constants.BOARD_HEIGHT * 51 / 100, Constants.BOARD_WIDTH * 26 / 100, Constants.BOARD_HEIGHT * 8 / 100);
             mLeaderboardButton = GameButton.MakeNewButton(120, this, "", null, AtlasResources.IMAGE_REANIM_SELECTORSCREEN_LEADERBOARD, AtlasResources.IMAGE_REANIM_SELECTORSCREEN_LEADERBOARD_HIGHLIGHT, AtlasResources.IMAGE_REANIM_SELECTORSCREEN_LEADERBOARD_HIGHLIGHT);
             mLeaderboardButton.Resize(Constants.MAIN_MENU_ORIGIN_X + Constants.GameSelector_LeaderboardButton_X, Constants.GameSelector_LeaderboardButton_Y, AtlasResources.IMAGE_REANIM_SELECTORSCREEN_LEADERBOARD.mWidth, AtlasResources.IMAGE_REANIM_SELECTORSCREEN_LEADERBOARD.mHeight);
             mLeaderboardButton.mClip = false;
@@ -107,6 +111,7 @@ namespace Lawn
             mQuickplaySlideCounter = 0;
             mNeedToPlayRollIn = false;
             AddWidget(mAdventureButton);
+            AddWidget(mExtraEndlessButton);
             AddWidget(mMoreWaysToPlayButton);
             AddWidget(mOptionsButton);
             AddWidget(mStoreButton);
@@ -369,7 +374,7 @@ namespace Lawn
             g.DrawImage(Resources.IMAGE_SELECTORSCREEN_QUICKPLAY_BACKGROUND, Constants.QUICKPLAY_ORIGIN_X, 0);
             g.DrawImage(AtlasResources.IMAGE_TROPHY, Constants.QUICKPLAY_ORIGIN_X + Constants.BOARD_WIDTH - 155, Constants.BOARD_HEIGHT - 50);
             int num = mApp.GetNumTrophies(ChallengePage.Challenge) + mApp.GetNumTrophies(ChallengePage.Puzzle);
-            int num2 = 37;
+            int num2 = GameConstants.MINI_GAME_COUNT + 18;
             if (cachedTrophyStringCount != num)
             {
                 cachedTrophyString = num.ToString() + "/" + num2.ToString();
@@ -591,6 +596,10 @@ namespace Lawn
             {
                 return;
             }
+            if (theId == (int)GameSelectorButtons.ExtraEndlessSurvival && state != GameSelectorScreenState.Main)
+            {
+                return;
+            }
             if (theId == 101 && mQuickplayLocked)
             {
                 mApp.LawnMessageBox(49, "[MODE_LOCKED]", "[QUICKPLAY_LOCKED_MESSAGE]", "[DIALOG_BUTTON_OK]", "", 3, null);
@@ -713,6 +722,10 @@ namespace Lawn
                 return;
             case GameSelectorButtons.ChangeUser:
                 mApp.DoUserDialog();
+                return;
+            case GameSelectorButtons.ExtraEndlessSurvival:
+                mApp.KillGameSelector();
+                mApp.ShowExtraEndlessScreen();
                 return;
             case GameSelectorButtons.ChallengePageSurvival:
                 mApp.KillGameSelector();
@@ -869,6 +882,7 @@ namespace Lawn
         {
             mApp.mMusic.StopAllMusic();
             mAdventureButton.SetDisabled(true);
+            mExtraEndlessButton.SetDisabled(true);
             mMoreWaysToPlayButton.SetDisabled(true);
             mZenGardenButton.SetDisabled(true);
             mOptionsButton.SetDisabled(true);
@@ -1062,6 +1076,8 @@ namespace Lawn
         public LawnApp mApp;
 
         public NewLawnButton mAdventureButton;
+
+        private readonly DialogButton mExtraEndlessButton;
 
         public NewLawnButton mMoreWaysToPlayButton;
 

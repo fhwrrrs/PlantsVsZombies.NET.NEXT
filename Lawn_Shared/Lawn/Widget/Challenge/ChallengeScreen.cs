@@ -6,8 +6,23 @@ namespace Lawn
 {
     public/*internal*/ class ChallengeScreen : Widget, ButtonListener
     {
-        public ChallengeScreen(LawnApp theApp, ChallengePage thePage)
+        internal const string ExtraEndlessTitle = "Endless Survival";
+        internal readonly bool mExtraEndlessOnly;
+
+        private static bool IsExtraEndless(GameMode mode)
         {
+            return mode is GameMode.SurvivalEndlessStage1 or GameMode.SurvivalEndlessStage2
+                or GameMode.SurvivalEndlessStage4 or GameMode.SurvivalEndlessStage5;
+        }
+
+        public ChallengeScreen(LawnApp theApp, ChallengePage thePage)
+            : this(theApp, thePage, false)
+        {
+        }
+
+        internal ChallengeScreen(LawnApp theApp, ChallengePage thePage, bool extraEndlessOnly)
+        {
+            mExtraEndlessOnly = extraEndlessOnly;
             mApp = theApp;
             mClip = false;
             mCheatEnableChallenges = false;
@@ -17,7 +32,7 @@ namespace Lawn
             mUnlockStateCounter = 0;
             mLockShakeX = 0f;
             mLockShakeY = 0f;
-            mBackButton = GameButton.MakeNewButton(100, this, "[BACK_TO_MENU]", null, AtlasResources.IMAGE_SEEDCHOOSER_BUTTON2, AtlasResources.IMAGE_SEEDCHOOSER_BUTTON2_GLOW, AtlasResources.IMAGE_SEEDCHOOSER_BUTTON2_GLOW);
+            mBackButton = GameButton.MakeNewButton(100, this, mExtraEndlessOnly ? "[BACK]" : "[BACK_TO_MENU]", null, AtlasResources.IMAGE_SEEDCHOOSER_BUTTON2, AtlasResources.IMAGE_SEEDCHOOSER_BUTTON2_GLOW, AtlasResources.IMAGE_SEEDCHOOSER_BUTTON2_GLOW);
             mBackButton.Resize(18, 366, 111, 26);
             mBackButton.mTextDownOffsetX = 1;
             mBackButton.mTextDownOffsetY = 1;
@@ -60,7 +75,17 @@ namespace Lawn
                 mChallengeButton[j] = new ButtonWidget(200 + j, this);
                 mChallengeButton[j].mDoFinger = true;
                 mChallengeButton[j].mFrameNoDraw = true;
-                if (challengeDefinition.mPage == ChallengePage.Challenge || challengeDefinition.mPage == ChallengePage.Limbo || challengeDefinition.mPage == ChallengePage.Puzzle)
+                if (mExtraEndlessOnly && IsExtraEndless(challengeDefinition.mChallengeMode))
+                {
+                    // These cards are a separate view of four existing modes, not new Survival trophies.
+                    const int width = 290;
+                    const int height = 85;
+                    int col = challengeDefinition.mCol % 2;
+                    int row = challengeDefinition.mCol / 2;
+                    mChallengeButton[j].Resize(base.M(95 + col * 320), base.M1(35 + row * 115),
+                        base.M2(width), base.M3(height));
+                }
+                else if (challengeDefinition.mPage == ChallengePage.Challenge || challengeDefinition.mPage == ChallengePage.Limbo || challengeDefinition.mPage == ChallengePage.Puzzle)
                 {
                     mChallengeButton[j].Resize(base.M(75) + challengeDefinition.mCol * base.M1(150), base.M2(15) + challengeDefinition.mRow * base.M3(95), 50, 60);
                 }
@@ -79,7 +104,7 @@ namespace Lawn
             {
                 mApp.mMusic.MakeSureMusicIsPlaying(MusicTune.ChooseYourSeeds);
             }
-            if (mPageIndex == ChallengePage.Survival && mApp.mPlayerInfo.mHasNewSurvival)
+            if (!mExtraEndlessOnly && mPageIndex == ChallengePage.Survival && mApp.mPlayerInfo.mHasNewSurvival)
             {
                 SetUnlockChallengeIndex(mPageIndex, false);
                 mApp.mPlayerInfo.mHasNewSurvival = false;
@@ -133,6 +158,10 @@ namespace Lawn
         public int MoreTrophiesNeeded(int aChallengeIndex)
         {
             ChallengeDefinition challengeDefinition = ChallengeScreen.gChallengeDefs[aChallengeIndex];
+            if (mExtraEndlessOnly)
+            {
+                return IsExtraEndless(challengeDefinition.mChallengeMode) ? 0 : 1;
+            }
             if (mApp.mGameMode == GameMode.Upsell && mApp.mGameScene == GameScenes.LevelIntro)
             {
                 if (challengeDefinition.mChallengeMode == GameMode.ChallengeFinalBoss)
@@ -270,7 +299,7 @@ namespace Lawn
 
         public bool ShowPageButtons()
         {
-            return mApp.mTodCheatKeys && mPageIndex != ChallengePage.Survival && mPageIndex != ChallengePage.Puzzle;
+            return !mExtraEndlessOnly && mApp.mTodCheatKeys && mPageIndex != ChallengePage.Survival && mPageIndex != ChallengePage.Puzzle;
         }
 
         public void UpdateButtons()
@@ -278,14 +307,9 @@ namespace Lawn
             for (int i = 0; i < ChallengeScreen.gChallengeDefs.Length; i++)
             {
                 ChallengeDefinition challengeDefinition = ChallengeScreen.gChallengeDefs[i];
-                if (challengeDefinition.mPage != mPageIndex)
-                {
-                    mChallengeButton[i].mVisible = false;
-                }
-                else
-                {
-                    mChallengeButton[i].mVisible = true;
-                }
+                mChallengeButton[i].mVisible = mExtraEndlessOnly
+                    ? IsExtraEndless(challengeDefinition.mChallengeMode)
+                    : challengeDefinition.mPage == mPageIndex;
             }
             for (int j = 0; j < 4; j++)
             {
@@ -311,7 +335,7 @@ namespace Lawn
         {
             int num = MoreTrophiesNeeded(aChallengeIndex);
             ChallengeDefinition challengeDefinition = ChallengeScreen.gChallengeDefs[aChallengeIndex];
-            if (mApp.IsSurvivalEndless(challengeDefinition.mChallengeMode) && num <= 3 && mApp.GetNumTrophies(ChallengePage.Survival) < 10 && mApp.HasFinishedAdventure() && !mApp.IsTrialStageLocked())
+            if (!mExtraEndlessOnly && mApp.IsSurvivalEndless(challengeDefinition.mChallengeMode) && num <= 3 && mApp.GetNumTrophies(ChallengePage.Survival) < 10 && mApp.HasFinishedAdventure() && !mApp.IsTrialStageLocked())
             {
                 num = 1;
             }
@@ -326,6 +350,12 @@ namespace Lawn
         {
             g.SetLinearBlend(true);
             LawnCommon.DrawImageBox(g, new TRect(0, 0, mWidth, mHeight), AtlasResources.IMAGE_ALMANAC_ROUNDED_OUTLINE);
+            if (mExtraEndlessOnly)
+            {
+                TodCommon.TodDrawString(g, ExtraEndlessTitle, mWidth / 2, base.M1(26), Resources.FONT_DWARVENTODCRAFT15,
+                    new SexyColor(220, 220, 220), DrawStringJustification.Center);
+                return;
+            }
             if (mPageIndex == ChallengePage.Survival)
             {
                 TodCommon.TodDrawString(g, "[PICK_AREA]", 400, 22, Resources.FONT_DWARVENTODCRAFT15, new SexyColor(220, 220, 220), DrawStringJustification.Center);
@@ -438,14 +468,18 @@ namespace Lawn
                 mApp.DoBackToMain();
             }
             int num = theId - 200;
-            if (num >= 0 && num < GameConstants.NUM_CHALLENGE_MODES)
+            if (num >= 0 && num < gChallengeDefs.Length)
             {
-                GameMode theGameMode = num + GameMode.ChallengeStart;
+                GameMode theGameMode = gChallengeDefs[num].mChallengeMode;
+                if (mExtraEndlessOnly && !IsExtraEndless(theGameMode))
+                {
+                    return;
+                }
                 mApp.KillChallengeScreen();
                 mApp.PreNewGame(theGameMode, true);
             }
             int num2 = theId - 300;
-            if (num2 >= 0 && num2 < 4)
+            if (!mExtraEndlessOnly && num2 >= 0 && num2 < 4)
             {
                 mPageIndex = (ChallengePage)num2;
                 UpdateButtons();
@@ -495,6 +529,9 @@ namespace Lawn
         private const int NUM_TROPHIES_CHALLENGE = 20;
 
         private const int NUM_TROPHIES_PUZZLE = 18;
+
+        internal static readonly ChallengeDefinition AquariumDefinition =
+            new(GameMode.ChallengeZombiquarium, 7, ChallengePage.Challenge, 1, 2, "[ZOMBIQUARIUM]");
 
         public static ChallengeDefinition[] gChallengeDefs = new ChallengeDefinition[]
         {
@@ -568,7 +605,8 @@ namespace Lawn
             new ChallengeDefinition(GameMode.PuzzleIZombie9, 11, ChallengePage.Puzzle, 3, 3, "[I_ZOMBIE_9]"),
             new ChallengeDefinition(GameMode.PuzzleIZombieEndless, 11, ChallengePage.Puzzle, 3, 4, "[I_ZOMBIE_ENDLESS]"),
             new ChallengeDefinition(GameMode.Upsell, 10, ChallengePage.Limbo, 3, 4, "Upsell"),
-            new ChallengeDefinition(GameMode.Intro, 10, ChallengePage.Limbo, 2, 3, "Intro")
+            new ChallengeDefinition(GameMode.Intro, 10, ChallengePage.Limbo, 2, 3, "Intro"),
+            AquariumDefinition
         };
 
         public NewLawnButton mBackButton;

@@ -459,7 +459,7 @@ namespace Lawn
                 mBodyHealth = 1350;
                 mAnimFrames = 2;
                 mAnimTicksPerFrame = 8;
-                mPosX = Constants.WIDE_BOARD_WIDTH + RandomNumbers.NextNumber(10) + 20;
+                mPosX = Constants.WIDE_BOARD_WIDTH + RandomNumbers.NextNumber(10);
                 aRenderOffset = 8;
                 PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_drive, ReanimLoopType.Loop, 0, 12f);
                 mZombieRect = new TRect(0, -13, 153, 140);
@@ -836,6 +836,16 @@ namespace Lawn
                 mVariant = false;
                 break;
             }
+            }
+            if (IsOnBoard() && mApp.mGameMode == GameMode.ChallengeZombiquarium)
+            {
+                PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_aquarium_swim,
+                    ReanimLoopType.Loop, 0, TodCommon.RandRangeFloat(8f, 10f));
+                mZombieHeight = ZombieHeight.Zombiquarium;
+                mZombiePhase = ZombiePhase.ZombiquariumDrift;
+                mPhaseCounter = 200;
+                mBodyHealth = 200;
+                mSummonCounter = TodCommon.RandRangeInt(200, 400);
             }
             if (mApp.IsLittleTroubleLevel() && (IsOnBoard() || theFromWave == GameConstants.ZOMBIE_WAVE_CUTSCENE))
             {
@@ -1247,6 +1257,13 @@ namespace Lawn
             mHasObject = b.ReadBoolean();
             mHelmHealth = b.ReadLong();
             mHelmMaxHealth = b.ReadLong();
+            // Save records omit the helm enum. ZombieInitialize has no parent on load,
+            // so it initially gives every bobsled rider the leader's sled as armor.
+            // Only the leader had a positive maximum, even after its sled broke.
+            if (mZombieType == ZombieType.Bobsled && mHelmMaxHealth == 0)
+            {
+                mHelmType = HelmType.None;
+            }
             mHitUmbrella = b.ReadBoolean();
             mIceTrapCounter = b.ReadLong();
             mInPool = b.ReadBoolean();
@@ -3031,7 +3048,7 @@ namespace Lawn
             {
                 return;
             }
-            if (mApp.IsIZombieLevel())
+            if (mApp.mGameMode == GameMode.ChallengeZombiquarium || mApp.IsIZombieLevel())
             {
                 return;
             }
@@ -4844,12 +4861,13 @@ namespace Lawn
             mBodyReanimID.mClip = false;
             if (!IsImmobilizied())
             {
+                int beforeMoveX = mX, homeTestX = HomeTestX();
                 UpdateActions();
                 UpdateZombiePosition();
                 CheckIfPreyCaught();
                 CheckForPool();
                 CheckForHighGround();
-                CheckForBoardEdge();
+                CheckForBoardEdge(mX == beforeMoveX ? homeTestX : HomeTestX());
             }
             if (mZombieType == ZombieType.Boss)
             {
@@ -8124,28 +8142,32 @@ namespace Lawn
 
         public void UpdateZamboni()//3update
         {
-            if (mPosX > 400f && !mFlatTires)
+            // The original curve and ice limits use PC lawn X; this port stores board X with left padding.
+            int boardOffset = Constants.BOARD_EXTRA_ROOM;
+            float lawnX = mPosX - boardOffset;
+            if (lawnX > 400f && !mFlatTires)
             {
-                mVelX = TodCommon.TodAnimateCurveFloat(700, 300, (int)mPosX, 0.25f, 0.05f, TodCurves.Linear);
+                float progress = ((int)lawnX - 700) / -400f;
+                // The original stores progress as float, then evaluates with a wider intermediate.
+                mVelX = progress <= 0f ? 0.25f : progress >= 1f ? 0.05f
+                    : (float)(0.25d + ((double)0.05f - 0.25d) * progress);
             }
             else if (mFlatTires && mVelX > 0.0005f)
             {
                 mVelX -= 0.0005f;
             }
-            int num_v = (int)mPosX + 118;
-            if (mBoard.StageHasRoof())
+            int iceStartX = 800 + boardOffset;
+            int iceX = Math.Max((int)((double)lawnX + 118.0), mBoard.StageHasRoof() ? 500 : 25) + boardOffset;
+            // Inactive ice starts at the same lawn edge in every port layout.
+            if (mBoard.mIceTimer[mRow] == 0)
             {
-                num_v = Math.Max(num_v, 500);
+                mBoard.mIceMinX[mRow] = iceStartX;
             }
-            else
+            if (iceX < mBoard.mIceMinX[mRow])
             {
-                num_v = Math.Max(num_v, 25);
+                mBoard.mIceMinX[mRow] = iceX;
             }
-            if (num_v < mBoard.mIceMinX[mRow])
-            {
-                mBoard.mIceMinX[mRow] = num_v;
-            }
-            if (num_v < 860)
+            if (iceX < iceStartX)
             {
                 mBoard.mIceTimer[mRow] = 3000;
                 if (mApp.mGameMode == GameMode.ChallengeBobsledBonanza)
@@ -9591,39 +9613,42 @@ namespace Lawn
             }
         }
 
-        public void CheckForBoardEdge()//3update
+        // The PC home test reads the integer position from before this step's
+        // movement. Truncate in PC board coordinates, not after adding the
+        // extra left margin (they differ for sub-pixel positions near home).
+        private int HomeTestX()
+        {
+            return mX == (int)mPosX
+                ? (int)(mPosX - Constants.BOARD_EXTRA_ROOM)
+                : mX - Constants.BOARD_EXTRA_ROOM;
+        }
+
+        public void CheckForBoardEdge() => CheckForBoardEdge(HomeTestX());
+
+        private void CheckForBoardEdge(int boardX)
         {
             if (mZombieType == ZombieType.Boss)
             {
                 return;
             }
-            if (IsWalkingBackwards() && mPosX > 900f)
+            if (IsWalkingBackwards() && mPosX > 850f + Constants.BOARD_EXTRA_ROOM)
             {
                 DieNoLoot(false);
                 return;
             }
-            int board_EDGE = Constants.BOARD_EDGE;
-            if (mZombieType == ZombieType.Gargantuar || mZombieType == ZombieType.RedeyeGargantuar)
+            // Aquarium pets use tank coordinates; do not apply the mobile lawn margin.
+            bool aquariumPet = mApp.mGameMode == GameMode.ChallengeZombiquarium
+                && mZombieHeight == ZombieHeight.Zombiquarium;
+            if (aquariumPet)
+                boardX = mX;
+            int edge = aquariumPet ? -130 : mZombieType switch
             {
-                board_EDGE = Constants.BOARD_EDGE;
-            }
-            else if (mZombieType == ZombieType.Polevaulter)
-            {
-                board_EDGE = Constants.BOARD_EDGE;
-            }
-            else if (mZombieType == ZombieType.Catapult || mZombieType == ZombieType.Football || mZombieType == ZombieType.Zamboni)
-            {
-                board_EDGE = Constants.BOARD_EDGE;
-            }
-            else if (mZombieType == ZombieType.Zamboni)
-            {
-                board_EDGE = Constants.BOARD_EDGE;
-            }
-            else if (mZombieType == ZombieType.BackupDancer || mZombieType == ZombieType.Dancer || mZombieType == ZombieType.Snorkel)
-            {
-                board_EDGE = Constants.BOARD_EDGE;
-            }
-            if (mX <= board_EDGE && mHasHead)
+                ZombieType.BackupDancer or ZombieType.Dancer or ZombieType.Snorkel => -130,
+                ZombieType.Gargantuar or ZombieType.RedeyeGargantuar or ZombieType.Polevaulter => -150,
+                ZombieType.Catapult or ZombieType.Football or ZombieType.Zamboni => -175,
+                _ => -100,
+            };
+            if (boardX <= edge && mHasHead)
             {
                 if (mApp.IsIZombieLevel())
                 {
@@ -9634,7 +9659,7 @@ namespace Lawn
                     mBoard.ZombiesWon(this);
                 }
             }
-            if (mX <= board_EDGE + 70 && !mHasHead)
+            if (boardX <= edge + 70 && !mHasHead)
             {
                 TakeDamage(1800, 9U);
             }
@@ -10270,11 +10295,10 @@ namespace Lawn
             {
                 float num8 = aTargetGridItem.mPosX + num2 - (mPosX + num4);
                 float num9 = aTargetGridItem.mPosY + num3 - (mPosY + num5);
-                float num10 = mVelZ;
-                num10 = (float)Math.Atan2(num9, num8);
-                if (num10 < 0f)
+                mVelZ = (float)Math.Atan2(num9, num8);
+                if (mVelZ < 0f)
                 {
-                    num10 += 6.2831855f;
+                    mVelZ += GlobalMembersSexyMath.SEXYMATH_2PI;
                 }
                 mZombiePhase = ZombiePhase.ZombiquariumAccel;
                 return true;

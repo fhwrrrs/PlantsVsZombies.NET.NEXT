@@ -644,28 +644,6 @@ namespace Lawn
             mY = (int)(mPosY + mPosZ);
         }
 
-        private Zombie FindCollisionMindControlledTarget()
-        {
-            TRect projectileRect = GetProjectileRect();
-            Zombie zombie = null;
-            int num = 0;
-            for (int i = 0; i < mBoard.mZombies.Count; i++)
-            {
-                Zombie zombie2 = mBoard.mZombies[i];
-                if (!zombie2.mDead && zombie2.mRow - mRow == 0 && zombie2.mMindControlled)
-                {
-                    TRect zombieRect = zombie2.GetZombieRect();
-                    int rectOverlap = GameConstants.GetRectOverlap(projectileRect, zombieRect);
-                    if (rectOverlap >= 0 && (zombie != null || zombie2.mX > num))
-                    {
-                        zombie = zombie2;
-                        num = zombie2.mX;
-                    }
-                }
-            }
-            return zombie;
-        }
-
         public void CheckForCollision()
         {
             if (mMotionType == ProjectileMotion.Puff && mProjectileAge >= 75)
@@ -673,7 +651,9 @@ namespace Lawn
                 Die();
                 return;
             }
-            if (mPosX > Constants.WIDE_BOARD_WIDTH + 40 || mPosX + mWidth < 0f)
+            // All projectiles use board world X (tile 0 is at 140, PC: 40).
+            float boardX = mPosX - Constants.BOARD_EXTRA_ROOM;
+            if (boardX > 800f || boardX + mWidth < 0f)
             {
                 Die();
                 return;
@@ -694,7 +674,7 @@ namespace Lawn
                 }
                 return;
             }
-            if (mProjectileType == ProjectileType.Star && (mPosY > 600f || mPosY < 0f))
+            if (mProjectileType == ProjectileType.Star && (mPosY > 600f || mPosY < 40f))
             {
                 Die();
                 return;
@@ -719,15 +699,8 @@ namespace Lawn
                     mApp.AddTodParticle(mPosX - 3f, mPosY + 17f, mRenderOrder + 1, ParticleEffect.PeaSplat);
                     Die();
                 }
-                Zombie zombie2 = FindCollisionMindControlledTarget();
-                if (zombie2 != null)
-                {
-                    if (zombie2.mOnHighGround && CantHitHighGround())
-                    {
-                        return;
-                    }
-                    DoImpact(zombie2);
-                }
+                // Hostile ZomBotany peas hit plants only. Projectiles fired
+                // by an allied pea-head are a separate .NET projectile type.
                 return;
             }
             zombie = FindCollisionTarget();

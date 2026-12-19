@@ -24,6 +24,11 @@ C#写就的植物大战僵尸手机版，现移植至PC端并作为开源项目�
 4.	编译主程序;
 5.	开始调试或运行。
 
+#### Linux 与存档工具
+
+- [Linux x86-64 原生 PCGL 构建](tools/linux-pcgl/README.zh-CN.md)
+- [原版 PC 与 PvZ.NET 玩家档转换器](tools/pvz-save-converter/README.zh-CN.md)（不转换局内快照）
+
 #### 注意事项
 
 1.  这是一个早期版本，有许多不稳定的地方，还请劳烦多多在issue中汇报问题

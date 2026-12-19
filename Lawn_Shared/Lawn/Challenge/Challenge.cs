@@ -277,7 +277,14 @@ namespace Lawn
                 {
                     return;
                 }
-                mName = ChallengeScreen.gChallengeDefs[mApp.mGameMode - GameMode.SurvivalNormalStage1].mChallengeName;
+                // Definition list position is not the serialized mode: Quick Play and the
+                // out-of-order aquarium record must never borrow each other's label.
+                var def = Array.Find(ChallengeScreen.gChallengeDefs, d => d.mChallengeMode == mApp.mGameMode);
+                if (def != null)
+                    mName = def.mChallengeName;
+                else if (mApp.IsQuickPlayMode())
+                    mName = TodStringFile.TodStringTranslate("[LEVEL]") + " " +
+                        mApp.GetStageString(mApp.mGameMode - GameMode.QuickplayStart + 1);
             }
         }
 
@@ -336,6 +343,12 @@ namespace Lawn
 
         public void StartLevel()
         {
+            if (mApp.mGameMode == GameMode.ChallengeZombiquarium)
+            {
+                mBoard.DisplayAdvice("[ADVICE_ZOMBIQUARIUM_CLICK_TO_FEED]", MessageStyle.HintTallFast, AdviceType.ZombiquariumClickToFeed);
+                ZombiquariumSpawnSnorkel();
+                ZombiquariumSpawnSnorkel();
+            }
             if (mApp.IsWhackAZombieLevel())
             {
                 mBoard.mCursorObject.mCursorType = CursorType.Hammer;
@@ -945,6 +958,8 @@ namespace Lawn
             {
                 return;
             }
+            if (mApp.mGameMode == GameMode.ChallengeZombiquarium)
+                ZombiquariumUpdate();
             if (mBoard.HasConveyorBeltSeedBank())
             {
                 UpdateConveyorBelt();
@@ -981,7 +996,7 @@ namespace Lawn
             {
                 UpdateSlotMachine();
             }
-            if (mApp.mGameMode == GameMode.ChallengeSpeed && speedBoardCounter++ % 3 == 0)
+            if (mApp.mGameMode == GameMode.ChallengeSpeed)
             {
                 mBoard.UpdateGame();
             }
@@ -1473,12 +1488,54 @@ namespace Lawn
             newBeghouledBoardState.PrepareForReuse();
         }
 
+        // PC 1.0.0.1051 has independent MT19937 streams for survival rosters
+        // and initial grave placement. Only use them in Survival Endless;
+        // other modes keep the port's existing RNG behavior.
+        internal sealed class Pc1051LevelRandom
+        {
+            private readonly uint[] state = new uint[624];
+            private int index = 624;
+
+            public Pc1051LevelRandom(int seed)
+            {
+                state[0] = seed == 0 ? 4357u : unchecked((uint)seed);
+                for (int i = 1; i < state.Length; i++)
+                    state[i] = unchecked(1812433253u * (state[i - 1] ^ (state[i - 1] >> 30)) + (uint)i);
+            }
+
+            public int Next(int ceiling)
+            {
+                if (index == state.Length)
+                {
+                    for (int i = 0; i < state.Length; i++)
+                    {
+                        uint bits = (state[i] & 0x80000000u) | (state[(i + 1) % state.Length] & 0x7fffffffu);
+                        state[i] = state[(i + 397) % state.Length] ^ (bits >> 1)
+                            ^ ((bits & 1u) == 0 ? 0u : 0x9908b0dfu);
+                    }
+                    index = 0;
+                }
+
+                uint value = state[index++];
+                value ^= value >> 11;
+                value ^= (value << 7) & 0x9d2c5680u;
+                value ^= (value << 15) & 0xefc60000u;
+                value ^= value >> 18;
+                return (int)((value & 0x7fffffffu) % (uint)ceiling);
+            }
+        }
+
         public void InitZombieWavesSurvival()
         {
             mBoard.mZombieAllowed[0] = true;
             int levelRandSeed = mBoard.GetLevelRandSeed();
-            RandomNumbers.Seed(levelRandSeed);
-            if ((int)RandomNumbers.NextNumber(5f) == 0)
+            bool endless = mApp.IsSurvivalEndless(mApp.mGameMode);
+            var rosterRandom = endless ? new Pc1051LevelRandom(levelRandSeed) : null;
+            if (!endless)
+            {
+                RandomNumbers.Seed(levelRandSeed);
+            }
+            if ((rosterRandom?.Next(5) ?? (int)RandomNumbers.NextNumber(5f)) == 0)
             {
                 mBoard.mZombieAllowed[5] = true;
             }
@@ -1489,7 +1546,8 @@ namespace Lawn
             int i = Math.Min(mSurvivalStage + 1, 9);
             while (i > 0)
             {
-                ZombieType zombieType = (ZombieType)RandomNumbers.NextNumber((int)ZombieType.ZombieTypesCount);
+                const int typeCount = (int)ZombieType.ZombieTypesCount;
+                ZombieType zombieType = (ZombieType)(rosterRandom?.Next(typeCount) ?? RandomNumbers.NextNumber(typeCount));
                 if (mBoard.mZombieAllowed[(int)zombieType])
                 {
                     continue;
@@ -1505,7 +1563,7 @@ namespace Lawn
                     continue;
                 }
 
-                if (!mBoard.StageHasRoof() && !mApp.IsSurvivalEndless(mApp.mGameMode) && zombieType == ZombieType.Bungee)
+                if (!mBoard.StageHasRoof() && !endless && zombieType == ZombieType.Bungee)
                 {
                     continue;
                 }
@@ -2492,9 +2550,11 @@ namespace Lawn
             mBoard.mLevelAwardSpawned = true;
             mApp.mBoardResult = BoardResult.Won;
             mApp.PlayFoley(FoleyType.SpawnSun);
-            mBoard.AddCoin((int)num, (int)num2, theCoinType, CoinMotion.Coin);
+            Coin award = mBoard.AddCoin((int)num, (int)num2, theCoinType, CoinMotion.Coin);
             mApp.AddTodParticle(400f, 300f, 400000, ParticleEffect.ScreenFlash);
-            if (!mApp.IsIZombieLevel())
+            if (mApp.mGameMode == GameMode.ChallengeZombiquarium)
+                award.Collect();
+            else if (!mApp.IsIZombieLevel())
             {
                 int count = mBoard.mZombies.Count;
                 for (int i = 0; i < count; i++)
@@ -3599,7 +3659,7 @@ namespace Lawn
                 mBoard.ZombiesWon(null);
                 return;
             }
-            if (!mBoard.mAdvice.IsBeingDisplayed() && !mBoard.mHelpDisplayed[49])
+            if (!mBoard.mAdvice.IsBeingDisplayed() && !mBoard.mHelpDisplayed[(int)AdviceType.ZombiquariumCollectSun])
             {
                 string theAdvice = TodCommon.TodReplaceNumberString("[ADVICE_ZOMBIQUARIUM_COLLECT_SUN]", "{SCORE}", GameConstants.ZOMBIQUARIUM_WINNING_SCORE);
                 mBoard.DisplayAdvice(theAdvice, MessageStyle.HintTallFast, AdviceType.ZombiquariumCollectSun);
@@ -5888,7 +5948,6 @@ namespace Lawn
 
         private static TodWeightedGridArray[] aPicks;
 
-        private int speedBoardCounter;
 
         private string slotMachineMessage;
 

@@ -78,7 +78,14 @@ namespace Lawn
                         text = "?";
                     }
                     int num5 = text.length();
-                    if (num5 < 13)
+                    if (mApp.mChallengeScreen.mExtraEndlessOnly)
+                    {
+                        LawnCommon.DrawImageBox(g, new TRect(num, num2, buttonWidget.mWidth, buttonWidget.mHeight),
+                            AtlasResources.IMAGE_ALMANAC_ROUNDED_OUTLINE);
+                        TodCommon.TodDrawString(g, text, num + buttonWidget.mWidth / 2, num2 + (buttonWidget.mHeight + Resources.FONT_BRIANNETOD12.GetAscent()) / 2,
+                            Resources.FONT_BRIANNETOD12, theColor, DrawStringJustification.Center);
+                    }
+                    else if (num5 < 13)
                     {
                         TodCommon.TodDrawString(g, text, num + base.M(22), num2 + base.M1(56), Resources.FONT_BRIANNETOD12, theColor, DrawStringJustification.Center);
                     }

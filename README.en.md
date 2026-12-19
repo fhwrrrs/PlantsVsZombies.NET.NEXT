@@ -24,6 +24,11 @@ The whole project comprises of three parts, which are *Lawn*, *Sexy*, and *Sexy.
 4.	Choose a startup project (the version you have chosen) and compile the main program;
 4.	Enjoy!
 
+#### Linux and save tools
+
+- [Native Linux x86-64 PCGL build](tools/linux-pcgl/README.zh-CN.md)
+- [Classic PC ↔ PvZ.NET player profile converter](tools/pvz-save-converter/README.zh-CN.md) (no in-progress board snapshots)
+
 #### Notice
 
 1.  This is an early yet unstable version of the project, things may have broken. If so, please report them as issues, which is very important for me. Thanks to all guys who contribute codes and report bugs to this project!

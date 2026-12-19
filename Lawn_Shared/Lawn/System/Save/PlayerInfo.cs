@@ -144,7 +144,12 @@ namespace Lawn
             for (int i = 0; i <= 123; i++)
             {
                 theFileName = LawnCommon.GetSavedGameName((GameMode)i, (int)mId);
-                GlobalStaticVars.gSexyAppBase.EraseFile(theFileName);
+                var store = new BoardSaveStore(GlobalStaticVars.gSexyAppBase.applicationStoragePath, theFileName);
+                try { store.ClearCompletedSlot(); }
+                catch (Exception error) when (BoardSaveStore.IsFileError(error))
+                {
+                    Debug.Log(DebugType.Warn, "Could not clear all files for a deleted player's slot: " + error.Message);
+                }
             }
         }
 
@@ -223,6 +228,14 @@ namespace Lawn
                     if (buffer.ReadLong() != saveCheckNumber)
                     {
                         throw new Exception("User profile: Save check number mismatch");
+                    }
+                    // Legacy completed-Adventure profiles had a 19-game ceiling. Inserting the
+                    // aquarium at card eight must not hide a card they could already play.
+                    if (mFinishedAdventure > 0 && mMiniGamesUnlockable == 19)
+                    {
+                        mMiniGamesUnlockable = GameConstants.MINI_GAME_COUNT;
+                        if (mMiniGamesUnlocked >= 8 && mMiniGamesUnlocked <= 19)
+                            mMiniGamesUnlocked++;
                     }
                     Main.RunWhenLocked = mRunWhileLocked;
                     result = true;

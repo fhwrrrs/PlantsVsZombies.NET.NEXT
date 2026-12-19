@@ -146,12 +146,12 @@ namespace Sexy
 
         private void Main_Exiting(object sender, ExitingEventArgs e)
         {
-            GlobalStaticVars.gSexyAppBase.AppExit();
+            GlobalStaticVars.gSexyAppBase?.AppExit();
         }
 
         internal string FetchApplicationStoragePath()
         {
-            return applicationStoragePath ?? AppContext.BaseDirectory;
+            return applicationStoragePath;
         }
 
 #if LAWNMOD
@@ -167,26 +167,10 @@ namespace Sexy
 
         protected override void Initialize()
         {
-            if (mGameConfig.mStoragePath is not null)
-            {
-                string path = Environment.ExpandEnvironmentVariables(mGameConfig.mStoragePath!);
-                bool flag = true;
-                if (!Directory.Exists(path))
-                {
-                    try
-                    {
-                        Directory.CreateDirectory(path);
-                        flag = true;
-                    }
-                    catch (Exception)
-                    {
-                        mGameConfig.mStoragePath = null;
-                        flag = false;
-                    }
-                }
-                if (flag)
-                    Directory.SetCurrentDirectory(path);
-            }
+            DesktopGlVorbisCompatibility.Install();
+            // Raw Content resources are relative to the installation, not the storage override.
+            mResolvedStoragePath ??= DesktopStoragePath.Prepare(mGameConfig.mStoragePath, Directory.GetCurrentDirectory());
+            Directory.SetCurrentDirectory(AppContext.BaseDirectory);
             base.Window.OrientationChanged += new EventHandler<EventArgs>(Window_OrientationChanged);
             Main.GamerServicesComp = new GamerServicesComponent(this);
             base.Components.Add(Main.GamerServicesComp);
@@ -195,7 +179,9 @@ namespace Sexy
             LawnMod.IronPyInteractive.PyHub.CustRoot = AppDomain.CurrentDomain.BaseDirectory;
             if (mGameConfig.mIronpythonEnabled! ?? true == true)
             {
-                LawnMod.IronPyInteractive.Serve();
+                // The Linux port supports local mods without opening a network script console.
+                if (OperatingSystem.IsLinux()) LawnMod.IronPyInteractive.PyHub.Initialize();
+                else LawnMod.IronPyInteractive.Serve();
             }
             else 
             {
@@ -228,18 +214,27 @@ namespace Sexy
 
         }
 
-        protected override void OnExiting(object sender, ExitingEventArgs args) 
+        protected override void OnExiting(object sender, ExitingEventArgs args)
         {
+            if (GlobalStaticVars.gLawnApp is LawnApp app && !app.PrepareBoardSaveForWindowExit())
+            {
+                args.Cancel = true;
+                return;
+            }
 #if LAWNMOD
             LawnMod.IronPyInteractive.Stop();
 #endif
             SaveGameConfiguration();
+            base.OnExiting(sender, args);
         }
 
         private void SaveGameConfiguration()
         {
+            if (mStorageOverrideFromCommandLine)
+                return; // Isolated CLI runs must not persist a profile/path to the normal config.
             if (mGameConfig.mCustomConfigPath is not null)
-                SyncGameConfigFromJson(mGameConfig - new LawnGameConfig() { mCustomConfigPath = "" }, Environment.ExpandEnvironmentVariables(mGameConfig.mCustomConfigPath), true);
+                SyncGameConfigFromJson(mGameConfig - new LawnGameConfig() { mCustomConfigPath = "" },
+                    mResolvedCustomConfigPath ?? Environment.ExpandEnvironmentVariables(mGameConfig.mCustomConfigPath), true);
             else
                 SyncGameConfigFromJson(mGameConfig, Path.Join(AppDomain.CurrentDomain.BaseDirectory, "config.json"), true);
         }
@@ -674,7 +669,10 @@ namespace Sexy
         private GamePadState previousGamepadState = default(GamePadState);
         private MouseState previousMouseState = default(MouseState);
         private KeyboardState previousKeyboardState;
-        public string applicationStoragePath => mGameConfig.mStoragePath is not null ? Environment.ExpandEnvironmentVariables(mGameConfig.mStoragePath) : null;
+        internal string mResolvedStoragePath;
+        internal string mResolvedCustomConfigPath;
+        internal bool mStorageOverrideFromCommandLine;
+        public string applicationStoragePath => mResolvedStoragePath ?? AppContext.BaseDirectory;
 
         public int ironPythonPort => mGameConfig.mIronpythonPort ?? 8080;
 

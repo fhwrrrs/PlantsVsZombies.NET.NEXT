@@ -1,114 +1,57 @@
-﻿using System;
+using System;
+using System.IO;
 using Sexy;
-using Sexy.TodLib;
 
 namespace Lawn
 {
     internal static class GlobalMembersSaveGame
     {
-        public static bool LawnLoadGame(Board mBoard, string theFilePath)
+        internal static bool TryReadBoard(Board board, byte[] data, out string error)
         {
             try
             {
-                Sexy.Buffer b = new Sexy.Buffer();
-                GlobalStaticVars.gSexyAppBase.ReadBufferFromFile(theFilePath, ref b, false);
-                mBoard.LoadFromFile(b);
+                var buffer = new Sexy.Buffer { Data = data, StrictReads = true };
+                if (!board.LoadFromFile(buffer))
+                    throw new InvalidDataException("The board serializer rejected this save.");
+                error = null;
+                return true;
             }
-            catch (Exception ex)
+            catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                string message = ex.Message;
-                EffectSystem.gEffectSystem.EffectSystemFreeAll();
+                error = exception.Message;
                 return false;
             }
-            return true;
         }
 
-        public static bool LawnSaveGame(Board mBoard, string theFilePath)
+        internal static bool TryWriteBoard(Board board, BoardSaveStore store, BoardSaveSource source, out string error)
         {
-            LawnApp app = mBoard.mApp;
-            GlobalMembersSaveGame.SaveGameContext saveGameContext = new GlobalMembersSaveGame.SaveGameContext();
-            saveGameContext.mFailed = false;
-            saveGameContext.mReading = false;
-            GlobalMembersSaveGame.SyncBoard(ref saveGameContext, mBoard);
-            if (!app.WriteBufferToFile(theFilePath, saveGameContext.mBuffer))
+            lock (board.mApp.saveStateLock)
             {
-                return false;
+                try
+                {
+                    var buffer = new Sexy.Buffer();
+                    if (!board.SaveToFile(buffer))
+                        throw new InvalidDataException("The board could not be serialized.");
+                    byte[] snapshot = buffer.GetWrittenBytes();
+                    store.Write(source, snapshot);
+                    if (source == BoardSaveSource.Normal)
+                    {
+                        try { store.Write(BoardSaveSource.LastNormalCopy, snapshot); }
+                        catch (Exception e) when (BoardSaveStore.IsFileError(e))
+                        {
+                            error = "The normal save succeeded, but its recovery copy could not be updated: " + e.Message;
+                            return false;
+                        }
+                    }
+                    error = null;
+                    return true;
+                }
+                catch (Exception e) when (e is not OutOfMemoryException)
+                {
+                    error = e.Message;
+                    return false;
+                }
             }
-            try
-            {
-                Sexy.Buffer buffer = new Sexy.Buffer();
-                mBoard.SaveToFile(buffer);
-                GlobalStaticVars.gSexyAppBase.WriteBufferToFile(theFilePath, buffer);
-            }
-            catch (Exception ex)
-            {
-                string message = ex.Message;
-            }
-            return true;
-        }
-
-        public static void SyncParticleEmitter(TodParticleSystem theParticleSystem, ref TodParticleEmitter theParticleEmitter, ref GlobalMembersSaveGame.SaveGameContext theContext)
-        {
-        }
-
-        public static void SyncParticleSystem(Board theBoard, TodParticleSystem theParticleSystem, ref GlobalMembersSaveGame.SaveGameContext theContext)
-        {
-        }
-
-        public static void SyncReanimation(Board theBoard, Reanimation theReanimation, ref GlobalMembersSaveGame.SaveGameContext theContext)
-        {
-        }
-
-        public static void SyncBoard(ref GlobalMembersSaveGame.SaveGameContext theContext, Board mBoard)
-        {
-        }
-
-        public static void FixBoardAfterLoad(Board mBoard)
-        {
-        }
-
-        public const uint SAVE_FILE_VERSION = 2U;
-
-        internal struct SaveFileHeader
-        {
-            public uint mMagicNumber;
-
-            public uint mBuildVersion;
-
-            public uint mBuildDate;
-        }
-
-        internal class SaveGameContext
-        {
-            public void SyncInt(ref int theInt)
-            {
-            }
-
-            public void SyncUint(ref uint theUint)
-            {
-            }
-
-            public void SyncReanimationDef(ref ReanimatorDefinition theDefinition)
-            {
-            }
-
-            public void SyncParticleDef(ref TodParticleDefinition theDefinition)
-            {
-            }
-
-            public void SyncTrailDef(ref TrailDefinition theDefinition)
-            {
-            }
-
-            public void SyncImage(ref Image theImage)
-            {
-            }
-
-            public Sexy.Buffer mBuffer = new Sexy.Buffer();
-
-            public bool mFailed;
-
-            public bool mReading;
         }
     }
 }

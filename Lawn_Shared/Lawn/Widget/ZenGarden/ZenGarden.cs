@@ -1184,9 +1184,7 @@ namespace Lawn
 
         public bool WasPlantNeedFulfilledToday(PottedPlant thePottedPlant)
         {
-            TimeSpan timeSpan = aNow - thePottedPlant.mLastNeedFulfilledTime;
-            double totalSeconds = timeSpan.TotalSeconds;
-            return timeSpan.TotalDays < 1.0;
+            return !IsNextGardenDay(thePottedPlant.mLastNeedFulfilledTime, aNow);
         }
 
         public void PottedPlantUpdate(Plant thePlant)
@@ -1811,8 +1809,20 @@ namespace Lawn
 
         public bool PlantShouldRefreshNeed(PottedPlant thePottedPlant)
         {
-            TimeSpan timeSpan = aNow - thePottedPlant.mLastWateredTime;
-            return timeSpan.TotalSeconds >= 3600.0 && timeSpan.TotalDays >= 1.0;
+            return IsNextGardenDay(thePottedPlant.mLastWateredTime, aNow);
+        }
+
+        // Garden fields store UTC components; legacy Buffer.ReadDateTime does not
+        // retain Kind. Do not reinterpret these values as local or rewrite old files.
+        private static bool IsNextGardenDay(DateTime last, DateTime now)
+        {
+            // PC uses integer time_t seconds, not a sub-second wall-clock duration.
+            long elapsedSeconds = now.Ticks / TimeSpan.TicksPerSecond - last.Ticks / TimeSpan.TicksPerSecond;
+            if (elapsedSeconds < 3600) return false;
+            var zone = TimeZoneInfo.Local;
+            var lastDay = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(last, DateTimeKind.Utc), zone).Date;
+            var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(now, DateTimeKind.Utc), zone).Date;
+            return today > lastDay;
         }
 
         public void PlantFertilized(Plant thePlant)

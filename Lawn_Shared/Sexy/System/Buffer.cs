@@ -7,6 +7,34 @@ namespace Sexy
 {
     public class Buffer
     {
+        // Board snapshots opt into strict bounds. Other legacy formats are unchanged.
+        internal bool StrictReads { get; set; }
+        internal byte[] GetWrittenBytes() => mData.ToArray();
+
+        private void ReadField(byte[] data)
+        {
+            if (StrictReads)
+                mData.ReadExactly(data);
+            else
+                mData.Read(data, 0, data.Length);
+        }
+
+        private void CheckAllocation(int bytesPerItem, params int[] dimensions)
+        {
+            if (!StrictReads)
+                return;
+            long limit = (mData.Length - mData.Position) / bytesPerItem;
+            long total = 1;
+            foreach (int dimension in dimensions)
+            {
+                if (dimension < 0 || dimension > mData.Length)
+                    throw new InvalidDataException("Invalid save array size.");
+                if (dimension != 0 && total > limit / dimension)
+                    throw new InvalidDataException("The save does not contain the declared data.");
+                total *= dimension;
+            }
+        }
+
         public byte[] Data
         {
             get
@@ -325,7 +353,10 @@ namespace Sexy
 
         public byte ReadByte()
         {
-            return (byte)mData.ReadByte();
+            int value = mData.ReadByte();
+            if (StrictReads && value < 0)
+                throw new EndOfStreamException();
+            return (byte)value;
         }
 
         public int ReadNumBits(int theBits, bool isSigned)
@@ -336,13 +367,14 @@ namespace Sexy
         public bool ReadBoolean()
         {
             byte[] array = new byte[1];
-            mData.Read(array, 0, array.Length);
+            ReadField(array);
             return BitConverter.ToBoolean(array, 0);
         }
 
         public bool[] ReadBooleanArray()
         {
             int num = ReadLong();
+            CheckAllocation(1, num);
             bool[] array = new bool[num];
             for (int i = 0; i < num; i++)
             {
@@ -355,6 +387,7 @@ namespace Sexy
         {
             int num = ReadLong();
             int num2 = ReadLong();
+            CheckAllocation(1, num, num2);
             bool[,] array = new bool[num, num2];
             for (int i = 0; i < num; i++)
             {
@@ -369,20 +402,21 @@ namespace Sexy
         public short ReadShort()
         {
             byte[] array = new byte[2];
-            mData.Read(array, 0, array.Length);
+            ReadField(array);
             return BitConverter.ToInt16(array, 0);
         }
 
         public int ReadLong()
         {
             byte[] array = new byte[4];
-            mData.Read(array, 0, array.Length);
+            ReadField(array);
             return BitConverter.ToInt32(array, 0);
         }
 
         public int[] ReadLongArray()
         {
             int num = ReadLong();
+            CheckAllocation(4, num);
             int[] array = new int[num];
             for (int i = 0; i < num; i++)
             {
@@ -395,6 +429,7 @@ namespace Sexy
         {
             int num = ReadLong();
             int num2 = ReadLong();
+            CheckAllocation(4, num, num2);
             int[,] array = new int[num, num2];
             for (int i = 0; i < num; i++)
             {
@@ -411,6 +446,7 @@ namespace Sexy
             int num = ReadLong();
             int num2 = ReadLong();
             int num3 = ReadLong();
+            CheckAllocation(4, num, num2, num3);
             int[,,] array = new int[num, num2, num3];
             for (int i = 0; i < num; i++)
             {
@@ -428,28 +464,30 @@ namespace Sexy
         public float ReadFloat()
         {
             byte[] array = new byte[4];
-            mData.Read(array, 0, 4);
+            ReadField(array);
             return BitConverter.ToSingle(array, 0);
         }
 
         public double ReadDouble()
         {
             byte[] array = new byte[8];
-            mData.Read(array, 0, 8);
+            ReadField(array);
             return BitConverter.ToDouble(array, 0);
         }
 
         public string ReadString()
         {
             int num = ReadLong();
+            CheckAllocation(1, num);
             byte[] array = new byte[num];
-            mData.Read(array, 0, num);
+            ReadField(array);
             return encoding.GetString(array, 0, num);
         }
 
         public string[] ReadStringArray()
         {
             int num = ReadLong();
+            CheckAllocation(4, num);
             string[] array = new string[num];
             for (int i = 0; i < num; i++)
             {
