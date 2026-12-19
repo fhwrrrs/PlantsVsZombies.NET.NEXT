@@ -22,6 +22,24 @@ namespace Lawn
             SizeToFit();
         }
 
+        private static readonly (GameMode Mode, string Name)[] AppendedEndless =
+        [
+            (GameMode.SurvivalEndlessStage1, "[SURVIVAL_DAY_ENDLESS]"),
+            (GameMode.SurvivalEndlessStage2, "[SURVIVAL_NIGHT_ENDLESS]"),
+            (GameMode.SurvivalEndlessStage4, "[SURVIVAL_FOG_ENDLESS]"),
+            (GameMode.SurvivalEndlessStage5, "[SURVIVAL_ROOF_ENDLESS]")
+        ];
+
+        internal static bool IsAppendedEndless(GameMode mode) =>
+            Array.Exists(AppendedEndless, entry => entry.Mode == mode);
+
+        private bool CanPlayOriginalMiniGames =>
+            mApp.mPlayerInfo?.mHasUnlockedMinigames == true && !mApp.IsIceDemo();
+
+        private int ExtraCount => mMode == MiniGameMode.Games && mApp.mPlayerInfo != null && mListener is GameSelector ? AppendedEndless.Length : 0;
+        private int NormalSlotCount => GetModeLevelCount() + (GetDrawPadlock() ? 1 : 0);
+
+
         public int GetModeLevelCount()
         {
             if (mApp.mPlayerInfo == null)
@@ -31,11 +49,8 @@ namespace Lawn
             switch (mMode)
             {
             case MiniGameMode.Games:
-                if (mApp.mPlayerInfo.mMiniGamesUnlocked < (int)GameMode.MiniGameCount)
-                {
-                    return mApp.mPlayerInfo.mMiniGamesUnlocked;
-                }
-                return (int)GameMode.MiniGameCount;
+                return CanPlayOriginalMiniGames
+                    ? Math.Clamp(mApp.mPlayerInfo.mMiniGamesUnlocked, 0, (int)GameMode.MiniGameCount) : 0;
             case MiniGameMode.IZombie:
                 if (mApp.mPlayerInfo.mIZombieUnlocked < (int)GameMode.PuzzleIZombieCount)
                 {
@@ -62,11 +77,7 @@ namespace Lawn
             switch (mMode)
             {
             case MiniGameMode.Games:
-                if (mApp.mPlayerInfo.mMiniGamesUnlocked != (int)GameMode.MiniGameCount)
-                {
-                    return true;
-                }
-                break;
+                return GetModeLevelCount() < (int)GameMode.MiniGameCount;
             case MiniGameMode.IZombie:
                 if (mApp.mPlayerInfo.mIZombieUnlocked != (int)GameMode.PuzzleIZombieCount)
                 {
@@ -83,13 +94,128 @@ namespace Lawn
             return false;
         }
 
+        internal bool HasLastStandPoolEndlessEntry()
+        {
+            if (mMode != MiniGameMode.Games || mListener is not GameSelector ||
+                mApp.mPlayerInfo?.mHasUnlockedMinigames != true || mApp.IsIceDemo())
+                return false;
+            int count = GetModeLevelCount();
+            for (int i = 1; i <= count; i++)
+                if (GetGameModeMiniGames(i) == (int)GameMode.ChallengeLastStand)
+                    return true;
+            return false;
+        }
+
+        private int LastStandPoolEndlessTile() => NormalSlotCount;
+        private int ExtraStart => NormalSlotCount + (HasLastStandPoolEndlessEntry() ? 1 : 0);
+        private int TilePitch => mMode == MiniGameMode.Games ? CompactPitch : AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth + 10;
+
         public bool HasBeenBeaten(int index)
         {
             return mApp.HasBeatenChallenge((GameMode)GetGameMode(index + 1));
         }
 
+        // A single pitch shared by rendering, mouse selection and scrolling keeps each four-card tail together.
+        private static int Compact(int pixels) => (pixels * 3 + 2) / 4;
+        private static int FrameWidth => Compact(AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth);
+        private static int FrameHeight => Compact(AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight);
+        private static int CompactPitch => FrameWidth + 8;
+
+        private static void DrawCompact(Graphics g, Image image, int x, int y, int w, int h)
+        {
+            g.DrawImage(image, new TRect(x, y, w, h), new TRect(0, 0, image.GetWidth(), image.GetHeight()));
+        }
+
+        private void DrawGames(Graphics g)
+        {
+            int modeLevelCount = GetModeLevelCount();
+            bool drawPadlock = GetDrawPadlock();
+            int normalSlots = modeLevelCount + (drawPadlock ? 1 : 0);
+            int slotCount = normalSlots + ExtraCount + (HasLastStandPoolEndlessEntry() ? 1 : 0);
+            for (int i = 0; i < slotCount; i++)
+            {
+                int x = 6 + i * CompactPitch;
+                bool isLastStand = HasLastStandPoolEndlessEntry() && i == LastStandPoolEndlessTile();
+                bool isEndless = i >= ExtraStart;
+                bool locked = drawPadlock && i == modeLevelCount;
+                if (locked)
+                {
+                    g.SetColorizeImages(true);
+                    g.SetColor(new Color(100, 100, 100));
+                }
+                if (isLastStand)
+                    DrawEndlessThumbnail(g, x, AtlasResources.IMAGE_QUICKPLAY_BACKGROUND3_THUMB);
+                else if (isEndless)
+                    DrawAppendedEndlessThumbnail(g, x, i - ExtraStart);
+                else
+                {
+                    var image = GetImageForMode(i + 1);
+                    if (image != null)
+                        DrawCompact(g, image, x + Compact(Constants.QuickPlayWidget_Thumb_X),
+                            Compact(Constants.QuickPlayWidget_Thumb_Y) + 2, Compact(image.mWidth), Compact(image.mHeight));
+                }
+                g.SetColorizeImages(false);
+                if (locked)
+                {
+                    var padlock = AtlasResources.IMAGE_LOCK_BIG;
+                    DrawCompact(g, padlock, x + (FrameWidth - Compact(padlock.mWidth)) / 2,
+                        Compact(50), Compact(padlock.mWidth), Compact(padlock.mHeight));
+                }
+                DrawCompact(g, AtlasResources.IMAGE_MINI_GAME_FRAME, x, 0, FrameWidth, FrameHeight);
+                if (!locked)
+                {
+                    if (!isEndless && !isLastStand && HasBeenBeaten(i))
+                    {
+                        var trophy = AtlasResources.IMAGE_MINIGAME_TROPHY;
+                        DrawCompact(g, trophy, x + 3, 4, Compact(trophy.mWidth), Compact(trophy.mHeight));
+                    }
+                    string name = isLastStand ? LawnApp.LastStandPoolEndlessName :
+                        isEndless ? AppendedEndless[i - ExtraStart].Name : GetLevelName(i + 1);
+                    TodCommon.TodDrawString(g, name, x + FrameWidth / 2, FrameHeight - 6,
+                        Resources.FONT_DWARVENTODCRAFT12, SexyColor.White, FrameWidth - 8, DrawStringJustification.Center);
+                    if (isLastStand && mApp.GetLastStandPoolBest() > 0)
+                    {
+                        string streak = TodCommon.TodReplaceNumberString("[LONGEST_STREAK]", "{STREAK}", mApp.GetLastStandPoolBest());
+                        TodCommon.TodDrawString(g, streak, x + FrameWidth / 2, FrameHeight + 30,
+                            Resources.FONT_BRIANNETOD12, new SexyColor(249, 223, 144), FrameWidth - 8, DrawStringJustification.Center);
+                    }
+                }
+            }
+        }
+
+        private static void DrawAppendedEndlessThumbnail(Graphics g, int x, int index)
+        {
+            Image image = AppendedEndless[index].Mode switch
+            {
+                GameMode.SurvivalEndlessStage1 => AtlasResources.IMAGE_QUICKPLAY_BACKGROUND1_THUMB,
+                GameMode.SurvivalEndlessStage2 => AtlasResources.IMAGE_QUICKPLAY_BACKGROUND2_THUMB,
+                GameMode.SurvivalEndlessStage4 => AtlasResources.IMAGE_QUICKPLAY_BACKGROUND4_THUMB,
+                GameMode.SurvivalEndlessStage5 => AtlasResources.IMAGE_QUICKPLAY_BACKGROUND5_THUMB,
+                _ => null
+            };
+            DrawEndlessThumbnail(g, x, image);
+        }
+
+        private static void DrawEndlessThumbnail(Graphics g, int x, Image image)
+        {
+            if (image == null)
+                return;
+            var slot = AtlasResources.IMAGE_MINIGAMES_ZOMBOTANY;
+            int w = Compact(slot.mWidth), h = Compact(slot.mHeight);
+            int sw = Math.Min(image.mWidth, Math.Max(1, image.mHeight * w / h));
+            int sh = Math.Min(image.mHeight, Math.Max(1, sw * h / w));
+            g.DrawImage(image, new TRect(x + Compact(Constants.QuickPlayWidget_Thumb_X),
+                Compact(Constants.QuickPlayWidget_Thumb_Y) + 2, w, h),
+                new TRect((image.mWidth - sw) / 2, (image.mHeight - sh) / 2, sw, sh));
+        }
+
         public override void Draw(Graphics g)
         {
+            if (mMode == MiniGameMode.Games)
+            {
+                DrawGames(g);
+                return;
+            }
             int num = 10;
             int modeLevelCount = GetModeLevelCount();
             bool drawPadlock = GetDrawPadlock();
@@ -128,17 +254,30 @@ namespace Lawn
 
         public override void MouseUp(int x, int y, int theClickCount)
         {
-            if (y > AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight)
+            if (y > (mMode == MiniGameMode.Games ? FrameHeight : AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight))
             {
                 return;
             }
-            int num = x / (AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth + 10);
-            if (num == GetModeLevelCount())
+            if (x < 0 || y < 0)
+                return;
+            int num = x / TilePitch;
+            int extra = num - ExtraStart;
+            if (extra >= 0 && extra < ExtraCount && mListener is GameSelector endlessSelector)
+            {
+                endlessSelector.EndlessSurvivalStageSelected(AppendedEndless[extra].Mode);
+                return;
+            }
+            if (num == LastStandPoolEndlessTile() && HasLastStandPoolEndlessEntry() && mListener is GameSelector selector)
+            {
+                selector.LastStandPoolEndlessSelected();
+                return;
+            }
+            if (num == GetModeLevelCount() && GetDrawPadlock())
             {
                 DisplayLockedMessage();
                 return;
             }
-            if (num > GetModeLevelCount())
+            if (num >= GetModeLevelCount())
             {
                 return;
             }
@@ -151,6 +290,11 @@ namespace Lawn
             switch (mMode)
             {
             case MiniGameMode.Games:
+                if (!CanPlayOriginalMiniGames)
+                {
+                    mApp.LawnMessageBox(49, "[MODE_LOCKED]", "[QUICKPLAY_LOCKED_MESSAGE]", "[DIALOG_BUTTON_OK]", "", 3, null);
+                    return;
+                }
                 if (!mApp.HasFinishedAdventure())
                 {
                     mApp.LawnMessageBox(49, "[MODE_LOCKED]", "[FINISH_ADVENTURE_TOOLTIP]", "[DIALOG_BUTTON_OK]", "", 3, null);
@@ -181,6 +325,12 @@ namespace Lawn
 
         public void SizeToFit()
         {
+            if (mMode == MiniGameMode.Games)
+            {
+                mWidth = CompactPitch * (ExtraStart + ExtraCount);
+                mHeight = FrameHeight + (HasLastStandPoolEndlessEntry() ? 52 : 24);
+                return;
+            }
             if (GetDrawPadlock())
             {
                 mWidth = (10 + AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth) * (GetModeLevelCount() + 1);
@@ -395,7 +545,13 @@ namespace Lawn
             switch (mMode) 
             {
             case MiniGameMode.Games:
-                index = (int)aGameMode + 1 - (int)GameMode.MiniGameStart;
+                int extra = ExtraCount == 0 ? -1 : Array.FindIndex(AppendedEndless, item => item.Mode == aGameMode);
+                if (extra >= 0)
+                    index = ExtraStart + extra + 1;
+                else if (aGameMode == GameMode.ChallengeLastStandPoolEndless && HasLastStandPoolEndlessEntry())
+                    index = LastStandPoolEndlessTile() + 1;
+                else if (aGameMode >= GameMode.MiniGameStart && aGameMode <= GameMode.ChallengeFinalBoss)
+                    index = (int)aGameMode + 1 - (int)GameMode.MiniGameStart;
                 break;
             case MiniGameMode.IZombie:
                 if (mApp.IsIZombieLevel())
@@ -408,8 +564,8 @@ namespace Lawn
             }
             if (index >= 0) {
                 var aWidget = mApp.mGameSelector.mMiniGamesScrollWidget;
-                int x = (AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth + 10) * (index - 1);
-                aWidget.ScrollToPoint(new CGPoint((x > mWidth - aWidget.mWidth) ? mWidth - aWidget.mWidth : x, 0), true); 
+                int x = TilePitch * (index - 1);
+                aWidget.ScrollToPoint(new CGPoint(Math.Clamp(x, 0, Math.Max(0, mWidth - aWidget.mWidth)), 0), true);
             }
         }
 

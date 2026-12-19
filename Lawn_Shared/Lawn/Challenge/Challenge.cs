@@ -271,6 +271,11 @@ namespace Lawn
                 mName = TodStringFile.TodStringTranslate("[TREE_OF_WISDOM]");
                 return;
             }
+            if (mApp.IsLastStandPoolEndless())
+            {
+                mName = LawnApp.LastStandPoolEndlessName;
+                return;
+            }
             if (mApp.mGameMode != GameMode.Intro)
             {
                 if (mApp.mGameMode == GameMode.Adventure)
@@ -400,9 +405,10 @@ namespace Lawn
                 }
                 mBoard.DisplayAdvice(theAdvice, MessageStyle.HintFast, AdviceType.SurviveFlags);
             }
-            if (mApp.mGameMode == GameMode.ChallengeLastStand && mSurvivalStage == 0)
+            if (mApp.UsesLastStandRules() && mSurvivalStage == 0)
             {
-                string theAdvice2 = TodCommon.TodReplaceNumberString("[ADVICE_SURVIVE_FLAGS]", "{FLAGS}", GameConstants.LAST_STAND_FLAGS);
+                string theAdvice2 = mApp.IsLastStandPoolEndless() ? "[ADVICE_SURVIVE_ENDLESS]"
+                    : TodCommon.TodReplaceNumberString("[ADVICE_SURVIVE_FLAGS]", "{FLAGS}", GameConstants.LAST_STAND_FLAGS);
                 mBoard.DisplayAdvice(theAdvice2, MessageStyle.BigMiddleFast, AdviceType.SurviveFlags);
             }
             if (mApp.mGameMode == GameMode.ChallengeArtChallenge1)
@@ -1002,7 +1008,7 @@ namespace Lawn
                 mApp.PlayFoley(FoleyType.Floop);
                 mApp.PlaySample(Resources.SOUND_LOSEMUSIC);
             }
-            if (mApp.mGameMode == GameMode.ChallengeLastStand)
+            if (mApp.UsesLastStandRules())
             {
                 LastStandUpate();
             }
@@ -1716,7 +1722,11 @@ namespace Lawn
                 };
                 InitZombieWavesFromList(array15, array15.Length);
             }
-            else if (mApp.mGameMode == GameMode.ChallengeLastStand)
+            else if (mApp.IsLastStandPoolEndless())
+            {
+                LastStandPoolEndlessRules.SetPreviewRoster(mBoard.mZombieAllowed, mSurvivalStage);
+            }
+            else if (mApp.UsesLastStandRules())
             {
                 ZombieType[] array16 = new ZombieType[]
                 {
@@ -2131,7 +2141,7 @@ namespace Lawn
                 WhackAZombieSpawning();
                 return true;
             }
-            return mApp.IsFinalBossLevel() || mApp.mGameMode == GameMode.ChallengeIce || mApp.mGameMode == GameMode.ChallengeZenGarden || mApp.mGameMode == GameMode.TreeOfWisdom || mApp.mGameMode == GameMode.ChallengeZombiquarium || mApp.IsIZombieLevel() || mApp.IsSquirrelLevel() || mApp.IsScaryPotterLevel() || (mApp.mGameMode == GameMode.ChallengeLastStand && mChallengeState != ChallengeState.LastStandOnslaught);
+            return mApp.IsFinalBossLevel() || mApp.mGameMode == GameMode.ChallengeIce || mApp.mGameMode == GameMode.ChallengeZenGarden || mApp.mGameMode == GameMode.TreeOfWisdom || mApp.mGameMode == GameMode.ChallengeZombiquarium || mApp.IsIZombieLevel() || mApp.IsSquirrelLevel() || mApp.IsScaryPotterLevel() || (mApp.UsesLastStandRules() && mChallengeState != ChallengeState.LastStandOnslaught);
         }
 
         public void BeghouledClearCrater(int theCount)
@@ -5587,6 +5597,11 @@ namespace Lawn
 
         public void LastStandCompletedStage()
         {
+            bool endless = mApp.IsLastStandPoolEndless();
+            // The save already contains the new stage, prep state and updated sun.
+            // Starting, restoring or re-entering prep cannot credit a second bonus.
+            if (endless && (mChallengeState != ChallengeState.LastStandOnslaught || mBoard.mCurrentWave != mBoard.mNumWaves))
+                return;
             mApp.PlaySample(Resources.SOUND_HUGE_WAVE);
             mChallengeState = ChallengeState.Normal;
             mBoard.mSeedBank.RefreshAllPackets();
@@ -5610,11 +5625,19 @@ namespace Lawn
                     }
                 }
             }
-            int survivalFlagsCompleted = mBoard.GetSurvivalFlagsCompleted();
+            int survivalFlagsCompleted = endless
+                ? LastStandPoolEndlessRules.NextRound(mSurvivalStage) : mBoard.GetSurvivalFlagsCompleted();
             string theStringToSubstitute = mApp.Pluralize(survivalFlagsCompleted, "[ONE_FLAG]", "[COUNT_FLAGS]");
             string theAdvice = TodCommon.TodReplaceString("[SUCCESSFULLY_DEFENDED]", "{FLAGS}", theStringToSubstitute);
             mBoard.DisplayAdvice(theAdvice, MessageStyle.BigMiddleFast, AdviceType.None);
-            mSurvivalStage++;
+            if (endless)
+            {
+                mSurvivalStage = survivalFlagsCompleted;
+                mBoard.AddSunMoney(LastStandPoolEndlessRules.RoundSun);
+                mApp.RecordLastStandPoolBest(mSurvivalStage);
+            }
+            else
+                mSurvivalStage++;
             mBoard.mLevelComplete = false;
             mBoard.InitZombieWaves();
         }

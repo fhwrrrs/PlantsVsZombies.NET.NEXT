@@ -560,10 +560,6 @@ namespace Lawn
 
         public virtual void ButtonMouseEnter(int theId)
         {
-            if (mQuickplayLocked && theId == 101)
-            {
-                return;
-            }
             mApp.PlayFoley(FoleyType.Bleep);
         }
 
@@ -591,10 +587,11 @@ namespace Lawn
             {
                 return;
             }
-            if (theId == 101 && mQuickplayLocked)
+            if ((GameSelectorButtons)theId is GameSelectorButtons.MiniGames or GameSelectorButtons.Vasebreaker or GameSelectorButtons.IZombie)
             {
-                mApp.LawnMessageBox(49, "[MODE_LOCKED]", "[QUICKPLAY_LOCKED_MESSAGE]", "[DIALOG_BUTTON_OK]", "", 3, null);
-                return;
+                if (state != GameSelectorScreenState.QuickPlay ||
+                    (theId != (int)GameSelectorButtons.MiniGames && mQuickplayLocked))
+                    return;
             }
             state = GameSelector.GameSelectorScreenState.Main;
             switch ((GameSelectorButtons)theId)
@@ -604,11 +601,19 @@ namespace Lawn
                 ClickedAdventure();
                 return;
             case GameSelectorButtons.Quickplay:
+                if (mQuickplayLocked && mSelectedQuickplayButtonId != (int)GameSelectorButtons.MiniGames)
+                {
+                    ToggleGameButton(mSelectedQuickplayButtonId);
+                    mSelectedQuickplayButtonId = (int)GameSelectorButtons.MiniGames;
+                    ToggleGameButton(mSelectedQuickplayButtonId);
+                    PopulateQuickPlayWidget();
+                }
                 mQuickplayWidget.Clear();
                 mQuickplayWidget.SizeToFit();
                 SlideTo(-Constants.QUICKPLAY_ORIGIN_X - 30, 0);
                 SlideOutQuickPlayWidget();
                 state = GameSelector.GameSelectorScreenState.QuickPlay;
+                RefreshMoreWaysNavigation();
                 return;
             case GameSelectorButtons.QuickplayDay:
             case GameSelectorButtons.QuickplayNight:
@@ -705,7 +710,7 @@ namespace Lawn
                     mSelectedQuickplayButtonId = theId;
                     RetractQuickPlayWidget();
                 }
-                state = GameSelector.GameSelectorScreenState.MoreGames;
+                state = GameSelector.GameSelectorScreenState.QuickPlay;
                 break;
             case GameSelectorButtons.ZenGarden:
                 mApp.KillGameSelector();
@@ -849,16 +854,30 @@ namespace Lawn
             mZenGardenButton.mDisabled = !flag3;
             mZenGardenButton.mVisible = flag3;
             SetupUnlockFullGameReanim();
-            if (mQuickplayLocked)
-            {
-                mMoreWaysToPlayButton.mOverImage = AtlasResources.IMAGE_REANIM_SELECTORSCREEN_MOREWAYS;
-                mMoreWaysToPlayButton.mDownImage = AtlasResources.IMAGE_REANIM_SELECTORSCREEN_MOREWAYS;
-                mMoreWaysToPlayButton.SetColor(5, new SexyColor(128, 128, 128));
-                return;
-            }
             mMoreWaysToPlayButton.mOverImage = AtlasResources.IMAGE_REANIM_SELECTORSCREEN_MOREWAYS_HIGHLIGHT;
             mMoreWaysToPlayButton.mDownImage = AtlasResources.IMAGE_REANIM_SELECTORSCREEN_MOREWAYS_HIGHLIGHT;
             mMoreWaysToPlayButton.SetColor(5, SexyColor.White);
+            RefreshMoreWaysNavigation();
+        }
+
+        private void RefreshMoreWaysNavigation()
+        {
+            bool hasProfile = mApp.mPlayerInfo != null;
+            bool games = !mQuickplayLocked;
+            bool puzzles = games;
+            mMiniGamesButton.SetVisible(hasProfile);
+            mMiniGamesButton.SetDisabled(!hasProfile);
+            mVaseBreakerButton.SetVisible(puzzles);
+            mVaseBreakerButton.SetDisabled(!puzzles);
+            mIZombieButton.SetVisible(puzzles);
+            mIZombieButton.SetDisabled(!puzzles);
+            mMiniGamesScrollWidget.SetVisible(hasProfile);
+            mMiniGamesScrollWidget.SetDisabled(!hasProfile);
+            mQuickplayScrollWidget.SetVisible(games);
+            mQuickplayScrollWidget.SetDisabled(!games);
+            mMiniGamesWidget.SizeToFit();
+            mMiniGamesScrollWidget.Resize(mMiniGamesScrollWidget.mX, mMiniGamesScrollWidget.mY,
+                mMiniGamesScrollWidget.mWidth, mMiniGamesWidget.mHeight);
         }
 
         public void AddTrophySparkle()
@@ -923,6 +942,8 @@ namespace Lawn
 
         public void QuickPlayStageSelected(int theLevel)
         {
+            if (mQuickplayLocked)
+                return;
             mApp.PlaySample(Resources.SOUND_TAP);
             mApp.KillGameSelector();
             GameMode theGameMode = theLevel - 1 + GameMode.Quickplay1;
@@ -931,10 +952,34 @@ namespace Lawn
 
         public void MiniGamesStageSelected(int theLevel)
         {
+            if (mQuickplayLocked)
+                return;
             mApp.PlaySample(Resources.SOUND_TAP);
             GameMode theGameMode = theLevel + GameMode.SurvivalNormalStage1;
             mApp.KillGameSelector();
             mApp.PreNewGame(theGameMode, true);
+        }
+
+        internal void LastStandPoolEndlessSelected()
+        {
+            if (mSlideCounter != 0 || mQuickplayLocked || mApp.mPlayerInfo == null ||
+                !mMiniGamesWidget.HasLastStandPoolEndlessEntry())
+                return;
+            mApp.PlaySample(Resources.SOUND_TAP);
+            mApp.KillGameSelector();
+            mApp.PreNewGame(GameMode.ChallengeLastStandPoolEndless, true);
+        }
+
+        internal void EndlessSurvivalStageSelected(GameMode mode)
+        {
+            // The additional cards use their existing Survival modes and save slots, not mini-game trophies.
+            if (state != GameSelectorScreenState.QuickPlay || mSlideCounter != 0 ||
+                mSelectedQuickplayButtonId != (int)GameSelectorButtons.MiniGames ||
+                !MiniGamesWidget.IsAppendedEndless(mode) || mApp.mPlayerInfo == null)
+                return;
+            mApp.PlaySample(Resources.SOUND_TAP);
+            mApp.KillGameSelector();
+            mApp.PreNewGame(mode, true);
         }
 
         public void BackFromAlmanac()
@@ -1013,6 +1058,8 @@ namespace Lawn
                 break;
             }
             mMiniGamesWidget.SwitchMode(mode);
+            mMiniGamesScrollWidget.Resize(mMiniGamesScrollWidget.mX, mMiniGamesScrollWidget.mY,
+                mMiniGamesScrollWidget.mWidth, mMiniGamesWidget.mHeight);
         }
 
         public void ToggleGameButton(int theId)

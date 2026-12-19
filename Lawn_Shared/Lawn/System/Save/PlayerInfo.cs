@@ -141,7 +141,9 @@ namespace Lawn
         {
             string theFileName = GlobalStaticVars.GetDocumentsDir() + Common.StrFormat_("userdata/user{0}.dat", mId);
             GlobalStaticVars.gSexyAppBase.EraseFile(theFileName);
-            for (int i = 0; i <= 123; i++)
+            if (GlobalStaticVars.gSexyAppBase is LawnApp app)
+                app.DeleteLastStandPoolBest(mId);
+            for (int i = 0; i < (int)GameMode.GameModeCount; i++)
             {
                 theFileName = LawnCommon.GetSavedGameName((GameMode)i, (int)mId);
                 GlobalStaticVars.gSexyAppBase.EraseFile(theFileName);

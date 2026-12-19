@@ -1081,7 +1081,7 @@ namespace Lawn
                 }
                 mPosY = mGroundY;
                 mPosX = TodCommon.FloatRoundToInt(mPosX);
-                if ((mApp.mGameMode != GameMode.ChallengeLastStand || mBoard == null || mBoard.mChallenge.mChallengeState == ChallengeState.LastStandOnslaught) && !IsLevelAward() && !IsPresentWithAdvice())
+                if ((!mApp.UsesLastStandRules() || mBoard == null || mBoard.mChallenge.mChallengeState == ChallengeState.LastStandOnslaught) && !IsLevelAward() && !IsPresentWithAdvice())
                 {
                     //mDisappearCounter += 3;
                     mDisappearCounter++;

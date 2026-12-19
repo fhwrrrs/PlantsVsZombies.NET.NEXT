@@ -666,6 +666,8 @@ namespace Lawn
 
         public bool SeedNotAllowedToPick(SeedType theSeedType)
         {
+            if (mApp.IsLastStandPoolEndless())
+                return LastStandPoolEndlessRules.IsBannedSeed(theSeedType);
             return mApp.mGameMode == GameMode.ChallengeLastStand && (theSeedType == SeedType.Sunflower || theSeedType == SeedType.Sunshroom || theSeedType == SeedType.Twinsunflower || theSeedType == SeedType.Seashroom || theSeedType == SeedType.Puffshroom);
         }
 
@@ -719,7 +721,7 @@ namespace Lawn
             {
                 return;
             }
-            if (!PickedPlantType(SeedType.Sunflower) && !PickedPlantType(SeedType.Twinsunflower) && !PickedPlantType(SeedType.Sunshroom) && !mBoard.mCutScene.IsSurvivalRepick() && mApp.mGameMode != GameMode.ChallengeLastStand)
+            if (!PickedPlantType(SeedType.Sunflower) && !PickedPlantType(SeedType.Twinsunflower) && !PickedPlantType(SeedType.Sunshroom) && !mBoard.mCutScene.IsSurvivalRepick() && !mApp.UsesLastStandRules())
             {
                 if (mApp.IsFirstTimeAdventureMode() && mBoard.mLevel == 11)
                 {

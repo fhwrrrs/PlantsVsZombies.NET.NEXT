@@ -134,6 +134,7 @@ namespace Lawn
         Quickplay50,
 
         ChallengeZombiquarium,
+        ChallengeLastStandPoolEndless = 123, // Stable separate board slot; not a challenge-record array index.
 
         GameModeCount,
 

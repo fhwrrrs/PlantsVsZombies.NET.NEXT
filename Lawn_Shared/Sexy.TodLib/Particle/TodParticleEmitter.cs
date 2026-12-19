@@ -280,9 +280,13 @@ namespace Sexy.TodLib
             theParams.mParticleScale *= particleEmitter.mScaleOverride;
             theParams.mSpinPosition = theParticle.mSpinPosition;
             TodParticle todParticle = null;
-            if (particleEmitter.mParticleSystem.mParticleHolder.mParticles.Contains(theParticle.mCrossFadeParticleID))
+            TodParticle crossFade = theParticle.mCrossFadeParticleID;
+            if (crossFade != null)
             {
-                todParticle = particleEmitter.mParticleSystem.mParticleHolder.mParticles[particleEmitter.mParticleSystem.mParticleHolder.mParticles.IndexOf(theParticle.mCrossFadeParticleID)];
+                var particles = particleEmitter.mParticleSystem.mParticleHolder.mParticles;
+                int index = particles.IndexOf(crossFade);
+                if (index >= 0)
+                    todParticle = particles[index];
             }
             if (todParticle != null)
             {

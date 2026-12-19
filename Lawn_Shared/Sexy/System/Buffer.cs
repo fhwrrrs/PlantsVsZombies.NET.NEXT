@@ -20,6 +20,42 @@ namespace Sexy
             }
         }
 
+        // Only the standalone Last Stand snapshot opts in; existing readers still use Data above.
+        internal byte[] GetLastStandSnapshotBytes() => mData.ToArray();
+
+        internal void SetLastStandSnapshotInput(byte[] data)
+        {
+            mData.Close();
+            mData = new ExactSnapshotStream(data);
+        }
+
+        private sealed class ExactSnapshotStream : MemoryStream
+        {
+            internal ExactSnapshotStream(byte[] data) : base(data, writable: false) { }
+
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                int result = base.Read(buffer, offset, count);
+                if (result != count)
+                    throw new EndOfStreamException("Incomplete Last Stand snapshot.");
+                return result;
+            }
+
+            public override int ReadByte()
+            {
+                int result = base.ReadByte();
+                if (result < 0)
+                    throw new EndOfStreamException("Incomplete Last Stand snapshot.");
+                return result;
+            }
+        }
+
+        private void CheckLastStandSnapshotSize(long bytes)
+        {
+            if (mData is ExactSnapshotStream && (bytes < 0 || bytes > mData.Length - mData.Position))
+                throw new InvalidDataException("Invalid collection size in Last Stand snapshot.");
+        }
+
         public Buffer()
         {
             mDataBitSize = 0;
@@ -343,6 +379,7 @@ namespace Sexy
         public bool[] ReadBooleanArray()
         {
             int num = ReadLong();
+            CheckLastStandSnapshotSize(num);
             bool[] array = new bool[num];
             for (int i = 0; i < num; i++)
             {
@@ -355,6 +392,7 @@ namespace Sexy
         {
             int num = ReadLong();
             int num2 = ReadLong();
+            CheckLastStandSnapshotSize((long)num * num2);
             bool[,] array = new bool[num, num2];
             for (int i = 0; i < num; i++)
             {
@@ -383,6 +421,7 @@ namespace Sexy
         public int[] ReadLongArray()
         {
             int num = ReadLong();
+            CheckLastStandSnapshotSize((long)num * 4);
             int[] array = new int[num];
             for (int i = 0; i < num; i++)
             {
@@ -395,6 +434,8 @@ namespace Sexy
         {
             int num = ReadLong();
             int num2 = ReadLong();
+            if (mData is ExactSnapshotStream)
+                CheckLastStandSnapshotSize(checked((long)num * num2 * 4));
             int[,] array = new int[num, num2];
             for (int i = 0; i < num; i++)
             {
@@ -411,6 +452,8 @@ namespace Sexy
             int num = ReadLong();
             int num2 = ReadLong();
             int num3 = ReadLong();
+            if (mData is ExactSnapshotStream)
+                CheckLastStandSnapshotSize(checked((long)num * num2 * num3 * 4));
             int[,,] array = new int[num, num2, num3];
             for (int i = 0; i < num; i++)
             {
@@ -442,6 +485,7 @@ namespace Sexy
         public string ReadString()
         {
             int num = ReadLong();
+            CheckLastStandSnapshotSize(num);
             byte[] array = new byte[num];
             mData.Read(array, 0, num);
             return encoding.GetString(array, 0, num);
@@ -450,6 +494,7 @@ namespace Sexy
         public string[] ReadStringArray()
         {
             int num = ReadLong();
+            CheckLastStandSnapshotSize((long)num * 4);
             string[] array = new string[num];
             for (int i = 0; i < num; i++)
             {

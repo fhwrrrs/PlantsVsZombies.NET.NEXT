@@ -12,7 +12,7 @@ using Sexy.TodLib;
 
 namespace Lawn
 {
-    public/*internal*/ class LawnApp : SexyAppBase
+    public/*internal*/ partial class LawnApp : SexyAppBase
     {
         public PlayerInfo mPlayerInfo
         {
@@ -306,9 +306,17 @@ namespace Lawn
             base.SafeDeleteWidget(mTitleScreen);
             mTitleScreen = null;
             mResourceManager.DeleteImage("IMAGE_TITLESCREEN");
-            if (mRestoreLocation == RestoreLocation.Board && RestoreGame())
+            if (mRestoreLocation == RestoreLocation.Board)
             {
-                return;
+                bool keepVariant = mRestoreGameMode == GameMode.ChallengeLastStandPoolEndless && mPlayerInfo != null &&
+                    HasLastStandPoolSave(LawnCommon.GetSavedGameName(mRestoreGameMode, (int)mPlayerInfo.mId));
+                if (RestoreGame())
+                    return;
+                if (keepVariant)
+                {
+                    ShowLastStandPoolReadError();
+                    return;
+                }
             }
             ShowGameSelector();
             if (Main.LOW_MEMORY_DEVICE)
@@ -794,7 +802,7 @@ namespace Lawn
                     DoContinueDialog();
                     return true;
                 }
-                KillBoard();
+                DiscardFailedBoardLoad();
             }
             return false;
         }
@@ -829,7 +837,7 @@ namespace Lawn
                     DoPauseDialog();
                     return true;
                 }
-                KillBoard();
+                DiscardFailedBoardLoad();
             }
             return false;
         }
@@ -895,11 +903,18 @@ namespace Lawn
                 return;
             }
             mGameMode = theGameMode;
+            string savedGameName = LawnCommon.GetSavedGameName(mGameMode, (int)mPlayerInfo.mId);
+            bool keepVariantSave = theLookForSavedGame && IsLastStandPoolEndless() &&
+                HasLastStandPoolSave(savedGameName);
             if (theLookForSavedGame && TryLoadGame())
             {
                 return;
             }
-            string savedGameName = LawnCommon.GetSavedGameName(mGameMode, (int)mPlayerInfo.mId);
+            if (keepVariantSave)
+            {
+                ShowLastStandPoolReadError();
+                return;
+            }
             base.EraseFile(savedGameName);
             NewGame();
             if (mGameMode == GameMode.ChallengeZenGarden && !mPlayerInfo.mZenGardenTutorialComplete)
@@ -2321,7 +2336,7 @@ namespace Lawn
 
         public bool HasBeatenChallenge(GameMode theGameMode)
         {
-            if (mPlayerInfo == null)
+            if (mPlayerInfo == null || theGameMode == GameMode.ChallengeLastStandPoolEndless)
             {
                 return false;
             }
@@ -3389,6 +3404,8 @@ namespace Lawn
 
         public bool UpdatePlayerProfileForFinishingLevel()
         {
+            if (IsLastStandPoolEndless())
+                return false; // Never falls through to the ordinary mini-game award array.
             bool flag = false;
             if (IsAdventureMode())
             {

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.IO;
 using Sexy;
 using Sexy.TodLib;
 
@@ -11,6 +12,17 @@ namespace Lawn
             try
             {
                 Sexy.Buffer b = new Sexy.Buffer();
+                if (mBoard.mApp.IsLastStandPoolEndless())
+                {
+                    string path = Path.Combine(mBoard.mApp.applicationStoragePath, theFilePath);
+                    using var input = File.OpenRead(path);
+                    if (input.Length < 8 || input.Length > 16 * 1024 * 1024)
+                        return false;
+                    byte[] bytes = new byte[(int)input.Length];
+                    input.ReadExactly(bytes);
+                    b.SetLastStandSnapshotInput(bytes);
+                    return mBoard.LoadFromFile(b);
+                }
                 GlobalStaticVars.gSexyAppBase.ReadBufferFromFile(theFilePath, ref b, false);
                 mBoard.LoadFromFile(b);
             }
@@ -26,6 +38,8 @@ namespace Lawn
         public static bool LawnSaveGame(Board mBoard, string theFilePath)
         {
             LawnApp app = mBoard.mApp;
+            if (app.IsLastStandPoolEndless())
+                return SaveLastStandPoolEndless(mBoard, theFilePath);
             GlobalMembersSaveGame.SaveGameContext saveGameContext = new GlobalMembersSaveGame.SaveGameContext();
             saveGameContext.mFailed = false;
             saveGameContext.mReading = false;
@@ -45,6 +59,37 @@ namespace Lawn
                 string message = ex.Message;
             }
             return true;
+        }
+
+        // Only the new mode bypasses the legacy two-write path. Failure never truncates its previous save.
+        private static bool SaveLastStandPoolEndless(Board board, string path)
+        {
+            string target = Path.Combine(board.mApp.applicationStoragePath, path);
+            string temp = target + ".tmp-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                Sexy.Buffer buffer = new();
+                if (!board.SaveToFile(buffer))
+                    return false;
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    output.Write(buffer.GetLastStandSnapshotBytes());
+                    output.Flush(flushToDisk: true);
+                }
+                File.Move(temp, target, overwrite: true);
+                return true;
+            }
+            catch (Exception e) when (LawnApp.IsLastStandFileError(e))
+            {
+                Debug.Log(DebugType.Warn, "Cannot save Last Stand: Pool (Endless): " + e.Message);
+                return false;
+            }
+            finally
+            {
+                try { File.Delete(temp); }
+                catch (Exception e) when (LawnApp.IsLastStandFileError(e)) { }
+            }
         }
 
         public static void SyncParticleEmitter(TodParticleSystem theParticleSystem, ref TodParticleEmitter theParticleEmitter, ref GlobalMembersSaveGame.SaveGameContext theContext)
