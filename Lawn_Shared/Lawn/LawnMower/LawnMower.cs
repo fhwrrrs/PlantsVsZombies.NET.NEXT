@@ -197,7 +197,7 @@ namespace Lawn
             {
                 UpdatePool();
             }
-            if (mMowerType == LawnMowerType.Lawn && mBoard.mPlantRow[mRow] == PlantRowType.Pool && mPosX > 50f)
+            if (mMowerType == LawnMowerType.Lawn && mBoard.mPlantRow[mRow] == PlantRowType.Pool && mPosX > 50f + Constants.BOARD_EXTRA_ROOM)
             {
                 Reanimation reanimation = mApp.AddReanimation(mPosX, mPosY + 25f, mRenderOrder + 1, ReanimationType.Splash);
                 reanimation.OverrideScale(1.2f, 0.8f);
