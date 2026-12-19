@@ -167,6 +167,7 @@ namespace Sexy
 
         protected override void Initialize()
         {
+            DesktopGlVorbisCompatibility.Install();
             // Raw Content resources are relative to the installation, not the storage override.
             mResolvedStoragePath ??= DesktopStoragePath.Prepare(mGameConfig.mStoragePath, Directory.GetCurrentDirectory());
             Directory.SetCurrentDirectory(AppContext.BaseDirectory);
