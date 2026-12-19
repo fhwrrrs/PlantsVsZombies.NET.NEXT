@@ -1257,6 +1257,13 @@ namespace Lawn
             mHasObject = b.ReadBoolean();
             mHelmHealth = b.ReadLong();
             mHelmMaxHealth = b.ReadLong();
+            // Save records omit the helm enum. ZombieInitialize has no parent on load,
+            // so it initially gives every bobsled rider the leader's sled as armor.
+            // Only the leader had a positive maximum, even after its sled broke.
+            if (mZombieType == ZombieType.Bobsled && mHelmMaxHealth == 0)
+            {
+                mHelmType = HelmType.None;
+            }
             mHitUmbrella = b.ReadBoolean();
             mIceTrapCounter = b.ReadLong();
             mInPool = b.ReadBoolean();
