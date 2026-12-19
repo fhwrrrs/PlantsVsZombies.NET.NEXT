@@ -83,6 +83,20 @@ namespace Lawn
             return false;
         }
 
+        internal bool HasLastStandPoolEndlessEntry()
+        {
+            if (mMode != MiniGameMode.Games || mListener is not GameSelector ||
+                mApp.mPlayerInfo?.mHasUnlockedMinigames != true || mApp.IsIceDemo())
+                return false;
+            int count = GetModeLevelCount();
+            for (int i = 1; i <= count; i++)
+                if (GetGameModeMiniGames(i) == (int)GameMode.ChallengeLastStand)
+                    return true;
+            return false;
+        }
+
+        private int LastStandPoolEndlessTile() => GetModeLevelCount() + (GetDrawPadlock() ? 1 : 0);
+
         public bool HasBeenBeaten(int index)
         {
             return mApp.HasBeatenChallenge((GameMode)GetGameMode(index + 1));
@@ -124,6 +138,33 @@ namespace Lawn
                 g.DrawImage(AtlasResources.IMAGE_LOCK_BIG, num + 95 - AtlasResources.IMAGE_LOCK_BIG.mWidth / 2, 50);
                 g.DrawImage(AtlasResources.IMAGE_MINI_GAME_FRAME, num, 0);
             }
+            if (HasLastStandPoolEndlessEntry())
+            {
+                int x = 10 + LastStandPoolEndlessTile() * (AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth + 10);
+                var thumb = AtlasResources.IMAGE_QUICKPLAY_BACKGROUND3_THUMB;
+                var slot = AtlasResources.IMAGE_MINIGAMES_LAST_STAND;
+                if (thumb != null && slot != null)
+                {
+                    int maxWidth = slot.mWidth, maxHeight = slot.mHeight;
+                    int cropWidth = Math.Min(thumb.mWidth, Math.Max(1, thumb.mHeight * maxWidth / maxHeight));
+                    int cropHeight = Math.Min(thumb.mHeight, Math.Max(1, cropWidth * maxHeight / maxWidth));
+                    g.DrawImage(thumb, new TRect(x + Constants.QuickPlayWidget_Thumb_X,
+                        Constants.QuickPlayWidget_Thumb_Y + 2, maxWidth, maxHeight),
+                        new TRect((thumb.mWidth - cropWidth) / 2, (thumb.mHeight - cropHeight) / 2, cropWidth, cropHeight));
+                }
+                g.DrawImage(AtlasResources.IMAGE_MINI_GAME_FRAME, x, 0);
+                int width = AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth;
+                int top = AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight;
+                TodCommon.TodDrawString(g, LawnApp.LastStandPoolEndlessName, x + width / 2, top + 3,
+                    Resources.FONT_BRIANNETOD12, SexyColor.White, width - 14, DrawStringJustification.Center);
+                int best = mApp.GetLastStandPoolBest();
+                if (best > 0)
+                {
+                    string streak = TodCommon.TodReplaceNumberString("[LONGEST_STREAK]", "{STREAK}", best);
+                    TodCommon.TodDrawString(g, streak, x + width / 2, top + 29,
+                        Resources.FONT_BRIANNETOD12, new SexyColor(249, 223, 144), width - 14, DrawStringJustification.Center);
+                }
+            }
         }
 
         public override void MouseUp(int x, int y, int theClickCount)
@@ -132,7 +173,14 @@ namespace Lawn
             {
                 return;
             }
+            if (x < 0 || y < 0)
+                return;
             int num = x / (AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth + 10);
+            if (num == LastStandPoolEndlessTile() && HasLastStandPoolEndlessEntry() && mListener is GameSelector selector)
+            {
+                selector.LastStandPoolEndlessSelected();
+                return;
+            }
             if (num == GetModeLevelCount())
             {
                 DisplayLockedMessage();
@@ -189,7 +237,9 @@ namespace Lawn
             {
                 mWidth = (10 + AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth) * GetModeLevelCount();
             }
-            mHeight = AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight + 10;
+            if (HasLastStandPoolEndlessEntry())
+                mWidth += 10 + AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth;
+            mHeight = AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight + (HasLastStandPoolEndlessEntry() ? 52 : 10);
         }
 
         public int GetGameMode(int index)
@@ -364,7 +414,9 @@ namespace Lawn
             switch (mMode) 
             {
             case MiniGameMode.Games:
-                if (aGameMode == GameMode.ChallengeZombiquarium) index = 8;
+                if (aGameMode == GameMode.ChallengeLastStandPoolEndless && HasLastStandPoolEndlessEntry())
+                    index = LastStandPoolEndlessTile() + 1;
+                else if (aGameMode == GameMode.ChallengeZombiquarium) index = 8;
                 else if (aGameMode >= GameMode.MiniGameStart && aGameMode <= GameMode.ChallengeFinalBoss)
                 {
                     index = (int)aGameMode + 1 - (int)GameMode.MiniGameStart;

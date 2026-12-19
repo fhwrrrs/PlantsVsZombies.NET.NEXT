@@ -94,7 +94,7 @@ namespace Lawn
             {
                 mReadySetPlantTime = 0;
             }
-            else if (mApp.IsShovelLevel() || mApp.IsSquirrelLevel() || mApp.IsWallnutBowlingLevel() || mApp.IsIZombieLevel() || mApp.IsWhackAZombieLevel() || mApp.IsScaryPotterLevel() || mApp.mGameMode == GameMode.ChallengeLastStand || mApp.mGameMode == GameMode.ChallengeZombiquarium || mApp.mGameMode == GameMode.ChallengeLastStand || mApp.mGameMode == GameMode.TreeOfWisdom)
+            else if (mApp.IsShovelLevel() || mApp.IsSquirrelLevel() || mApp.IsWallnutBowlingLevel() || mApp.IsIZombieLevel() || mApp.IsWhackAZombieLevel() || mApp.IsScaryPotterLevel() || mApp.UsesLastStandRules() || mApp.mGameMode == GameMode.ChallengeZombiquarium || mApp.mGameMode == GameMode.TreeOfWisdom)
             {
                 mReadySetPlantTime = 0;
             }
@@ -717,7 +717,7 @@ namespace Lawn
                     }
                 }
             }
-            if (mApp.mGameMode == GameMode.ChallengeLastStand)
+            if (mApp.UsesLastStandRules())
             {
                 for (ZombieType l = 0; l < ZombieType.ZombieTypesCount; l++)
                 {

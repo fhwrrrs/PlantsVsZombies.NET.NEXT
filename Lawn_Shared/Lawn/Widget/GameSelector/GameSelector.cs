@@ -951,6 +951,16 @@ namespace Lawn
             mApp.PreNewGame(theGameMode, true);
         }
 
+        internal void LastStandPoolEndlessSelected()
+        {
+            if (mSlideCounter != 0 || mQuickplayLocked || mApp.mPlayerInfo == null ||
+                !mMiniGamesWidget.HasLastStandPoolEndlessEntry())
+                return;
+            mApp.PlaySample(Resources.SOUND_TAP);
+            mApp.KillGameSelector();
+            mApp.PreNewGame(GameMode.ChallengeLastStandPoolEndless, true);
+        }
+
         public void BackFromAlmanac()
         {
             mApp.mMusic.MakeSureMusicIsPlaying(MusicTune.TitleCrazyDaveMainTheme);

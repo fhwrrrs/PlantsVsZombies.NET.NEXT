@@ -10,6 +10,9 @@ namespace Lawn
     {
         public bool LoadFromFile(Sexy.Buffer b)
         {
+            if (mApp.IsLastStandPoolEndless() &&
+                (b.ReadLong() != LastStandPoolEndlessRules.BoardFormatTag || b.ReadLong() != (int)mApp.mGameMode))
+                throw new System.IO.InvalidDataException("The selected save is not a Last Stand: Pool (Endless) board.");
             this.doAddGraveStones = false;
             this.mLevel = b.ReadLong();
             if (this.mApp.mGameMode == GameMode.Adventure && this.mLevel != this.mApp.mPlayerInfo.mLevel)
@@ -425,7 +428,7 @@ namespace Lawn
                 mMenuButton.SetLabel("[MENU_BUTTON]");
                 mMenuButton.Resize(Constants.UIMenuButtonPosition.X, Constants.UIMenuButtonPosition.Y, Constants.UIMenuButtonWidth, AtlasResources.IMAGE_BUTTON_LEFT.mHeight);
             }
-            if (mApp.mGameMode == GameMode.ChallengeLastStand)
+            if (mApp.UsesLastStandRules())
             {
                 mStoreButton = new GameButton(1, this);
                 mStoreButton.mDrawStoneButton = true;
@@ -1044,9 +1047,9 @@ namespace Lawn
             {
                 mSunMoney = 0;
             }
-            else if (mApp.mGameMode == GameMode.ChallengeLastStand)
+            else if (mApp.UsesLastStandRules())
             {
-                mSunMoney = 5000;
+                mSunMoney = mApp.IsLastStandPoolEndless() ? LastStandPoolEndlessRules.OpeningSun : 5000;
             }
             else if (mApp.IsIZombieLevel())
             {
@@ -2002,7 +2005,7 @@ namespace Lawn
                 {
                     mApp.PlaySample(Resources.SOUND_TAP);
                 }
-                else if (mApp.mGameMode == GameMode.ChallengeLastStand || mApp.mGameMode == GameMode.Upsell)
+                else if (mApp.UsesLastStandRules() || mApp.mGameMode == GameMode.Upsell)
                 {
                     mApp.PlaySample(Resources.SOUND_GRAVEBUTTON);
                 }
@@ -2241,7 +2244,7 @@ namespace Lawn
                         ClearAdviceImmediately();
                         mApp.mZenGarden.OpenStore();
                     }
-                    if (mApp.mGameMode == GameMode.ChallengeLastStand)
+                    if (mApp.UsesLastStandRules())
                     {
                         mChallenge.mChallengeState = ChallengeState.LastStandOnslaught;
                         mStoreButton.mBtnNoDraw = true;
@@ -3674,8 +3677,13 @@ namespace Lawn
             if (!GlobalMembersSaveGame.TryWriteBoard(this, store, BoardSaveSource.Normal, out error))
                 return false;
             Debug.Log(DebugType.Info, $"{GetType()}: Saved gamemode {mApp.mGameMode} ({(int)mApp.mGameMode}:{mLevel})");
-            LeaderBoardComm.RecordResult(LeaderboardGameMode.Adventure, (int)mApp.mPlayerInfo.mZombiesKilled);
-            SurvivalSaveScore();
+            if (mApp.IsLastStandPoolEndless())
+                mApp.RecordLastStandPoolBest(mChallenge.mSurvivalStage);
+            else
+            {
+                LeaderBoardComm.RecordResult(LeaderboardGameMode.Adventure, (int)mApp.mPlayerInfo.mZombiesKilled);
+                SurvivalSaveScore();
+            }
             return true;
         }
 
@@ -3873,7 +3881,7 @@ namespace Lawn
 
         public bool StageHasGraveStones()
         {
-            return !mApp.IsWallnutBowlingLevel() && mApp.mGameMode != GameMode.ChallengePogoParty && mApp.mGameMode != GameMode.ChallengeBeghouled && mApp.mGameMode != GameMode.ChallengeBeghouledTwist && mApp.mGameMode != GameMode.ChallengePortalCombat && mApp.mGameMode != GameMode.ChallengeLastStand && !mApp.IsIZombieLevel() && !mApp.IsScaryPotterLevel() && mBackground == BackgroundType.Num2Night;
+            return !mApp.IsWallnutBowlingLevel() && mApp.mGameMode != GameMode.ChallengePogoParty && mApp.mGameMode != GameMode.ChallengeBeghouled && mApp.mGameMode != GameMode.ChallengeBeghouledTwist && mApp.mGameMode != GameMode.ChallengePortalCombat && !mApp.UsesLastStandRules() && !mApp.IsIZombieLevel() && !mApp.IsScaryPotterLevel() && mBackground == BackgroundType.Num2Night;
         }
 
         public int PixelToGridX(int theX, int theY)
@@ -5041,7 +5049,7 @@ namespace Lawn
                 theMessage = "[ZOMBIQUARIUM_DEATH_MESSAGE]";
                 flag = false;
             }
-            else if (mApp.mGameMode == GameMode.ChallengeLastStand)
+            else if (mApp.UsesLastStandRules())
             {
                 int survivalFlagsCompleted = GetSurvivalFlagsCompleted();
                 string theStringToSubstitute = mApp.Pluralize(survivalFlagsCompleted, "[ONE_FLAG]", "[COUNT_FLAGS]");
@@ -5108,7 +5116,7 @@ namespace Lawn
                     levelStrVal = mLevel;
                 }
             }
-            else if (mApp.IsSurvivalMode() || mApp.mGameMode == GameMode.ChallengeLastStand)
+            else if (mApp.IsSurvivalMode() || mApp.UsesLastStandRules())
             {
                 mApp.GetCurrentChallengeIndex();
                 int survivalFlagsCompleted = GetSurvivalFlagsCompleted();
@@ -5265,7 +5273,7 @@ namespace Lawn
                 {
                     return;
                 }
-                if (mApp.mGameMode == GameMode.ChallengeLastStand)
+                if (mApp.UsesLastStandRules())
                 {
                     return;
                 }
@@ -5315,7 +5323,7 @@ namespace Lawn
             }
             SpawnZombieWave();
             mZombieHealthWaveStart = TotalZombiesHealthInWave(mCurrentWave - 1);
-            bool flag = mApp.IsWallnutBowlingLevel() || mApp.mGameMode == GameMode.ChallengeLastStand;
+            bool flag = mApp.IsWallnutBowlingLevel() || mApp.UsesLastStandRules();
             if (mCurrentWave == mNumWaves && mApp.IsSurvivalMode())
             {
                 mZombieHealthToNextWave = 0;
@@ -5329,7 +5337,7 @@ namespace Lawn
             else
             {
                 mZombieHealthToNextWave = (int)(TodCommon.RandRangeFloat(0.5f, 0.65f) * mZombieHealthWaveStart);
-                if (mApp.IsLittleTroubleLevel() || mApp.mGameMode == GameMode.ChallengeColumn || mApp.mGameMode == GameMode.ChallengeLastStand)
+                if (mApp.IsLittleTroubleLevel() || mApp.mGameMode == GameMode.ChallengeColumn || mApp.UsesLastStandRules())
                 {
                     mZombieCountDown = 750;
                 }
@@ -5351,7 +5359,7 @@ namespace Lawn
             {
                 return;
             }
-            if (mApp.mGameMode == GameMode.ChallengeRainingSeeds || mApp.mGameMode == GameMode.ChallengeIce || mApp.mGameMode == GameMode.Upsell || mApp.mGameMode == GameMode.Intro || mApp.mGameMode == GameMode.ChallengeZombiquarium || mApp.mGameMode == GameMode.ChallengeZenGarden || mApp.mGameMode == GameMode.TreeOfWisdom || mApp.mGameMode == GameMode.ChallengeLastStand || mApp.IsIZombieLevel() || mApp.IsScaryPotterLevel() || mApp.IsSquirrelLevel() || HasConveyorBeltSeedBank())
+            if (mApp.mGameMode == GameMode.ChallengeRainingSeeds || mApp.mGameMode == GameMode.ChallengeIce || mApp.mGameMode == GameMode.Upsell || mApp.mGameMode == GameMode.Intro || mApp.mGameMode == GameMode.ChallengeZombiquarium || mApp.mGameMode == GameMode.ChallengeZenGarden || mApp.mGameMode == GameMode.TreeOfWisdom || mApp.UsesLastStandRules() || mApp.IsIZombieLevel() || mApp.IsScaryPotterLevel() || mApp.IsSquirrelLevel() || HasConveyorBeltSeedBank())
             {
                 return;
             }
@@ -5409,9 +5417,11 @@ namespace Lawn
                 return false;
             }
             int num = mCurrentWave;
-            if (mApp.mGameMode == GameMode.ChallengeLastStand)
+            if (mApp.UsesLastStandRules())
             {
-                num += mChallenge.mSurvivalStage * GetNumWavesPerSurvivalStage();
+                // Pool lane eligibility only needs to distinguish the first five waves.
+                num += (mApp.IsLastStandPoolEndless() ? Math.Min(1, mChallenge.mSurvivalStage) : mChallenge.mSurvivalStage)
+                    * GetNumWavesPerSurvivalStage();
             }
             return (mPlantRow[theRow] != PlantRowType.Pool || num >= 5 || Board.IsZombieTypePoolOnly(theZombieType)) && (mPlantRow[theRow] == PlantRowType.Pool || !Board.IsZombieTypePoolOnly(theZombieType)) && (theZombieType != ZombieType.Bobsled || mIceTimer[theRow] > 0) && (theRow != 0 || mApp.IsSurvivalEndless(mApp.mGameMode) || (theZombieType != ZombieType.Gargantuar && theZombieType != ZombieType.RedeyeGargantuar)) && (theZombieType != ZombieType.Dancer || StageHasPool() || (RowCanHaveZombies(theRow - 1) && RowCanHaveZombies(theRow + 1)));
         }
@@ -5507,7 +5517,7 @@ namespace Lawn
                     GrantAchievement(AchievementId.BetterOffDead);
                 }
             }
-            else if (!mApp.IsQuickPlayMode() && !HasConveyorBeltSeedBank() && !mApp.IsWhackAZombieLevel())
+            else if (!mApp.IsLastStandPoolEndless() && !mApp.IsQuickPlayMode() && !HasConveyorBeltSeedBank() && !mApp.IsWhackAZombieLevel())
             {
                 if (AwardCloseShave())
                 {
@@ -6170,6 +6180,19 @@ namespace Lawn
 
         public void PickZombieWaves()
         {
+            if (mApp.IsLastStandPoolEndless())
+            {
+                mNumWaves = LastStandPoolEndlessRules.WavesPerRound;
+                Span<ZombieType> wave = stackalloc ZombieType[GameConstants.MAX_ZOMBIES_IN_WAVE];
+                for (int i = 0; i < mNumWaves; i++)
+                {
+                    int count = LastStandPoolEndlessRules.FillWave(mBoardRandSeed, mApp.mPlayerInfo.mId,
+                        mChallenge.mSurvivalStage, i, wave);
+                    for (int j = 0; j <= count; j++)
+                        mZombiesInWave[i, j] = wave[j];
+                }
+                return;
+            }
             if ((mApp.IsAdventureMode() || mApp.IsQuickPlayMode()) && mApp.IsWhackAZombieLevel())
             {
                 mNumWaves = 8;
@@ -6190,7 +6213,7 @@ namespace Lawn
                     }
                 }
             }
-            else if (mApp.IsSurvivalMode() || mApp.mGameMode == GameMode.ChallengeLastStand)
+            else if (mApp.IsSurvivalMode() || mApp.UsesLastStandRules())
             {
                 mNumWaves = GetNumWavesPerSurvivalStage();
             }
@@ -6240,7 +6263,7 @@ namespace Lawn
                         continue;
                     }
                 }
-                if (mApp.mGameMode == GameMode.ChallengeLastStand)
+                if (mApp.UsesLastStandRules())
                 {
                     zombiePicker.mZombiePoints = (mChallenge.mSurvivalStage * GetNumWavesPerSurvivalStage() + i + 10) * 2 / 5 + 1;
                 }
@@ -6503,7 +6526,7 @@ namespace Lawn
             {
                 DrawLevel(g);
             }
-            if (mStoreButton != null && mApp.mGameMode == GameMode.ChallengeLastStand)
+            if (mStoreButton != null && mApp.UsesLastStandRules())
             {
                 mStoreButton.Draw(g);
             }
@@ -6789,6 +6812,7 @@ namespace Lawn
             case GameMode.ChallengeBobsledBonanza:
             case GameMode.ChallengeSpeed:
             case GameMode.ChallengeLastStand:
+            case GameMode.ChallengeLastStandPoolEndless:
             case GameMode.ChallengeWarAndPeas2:
             case GameMode.Upsell:
             case GameMode.Intro:
@@ -7204,7 +7228,7 @@ namespace Lawn
             }
             mMenuButton.Draw(g);
             g.SetColorizeImages(false);
-            if (mStoreButton != null && mApp.mGameMode != GameMode.ChallengeLastStand)
+            if (mStoreButton != null && !mApp.UsesLastStandRules())
             {
                 if (mTutorialState == TutorialState.ZenGardenVisitStore)
                 {
@@ -7517,7 +7541,7 @@ namespace Lawn
                         mChallenge.IZombieInitLevel();
                         return;
                     }
-                    if (mApp.mGameMode == GameMode.ChallengeLastStand)
+                    if (mApp.UsesLastStandRules())
                     {
                         ClearAdvice(AdviceType.None);
                         return;
@@ -7666,7 +7690,7 @@ namespace Lawn
                 {
                     flag = false;
                 }
-                else if (mApp.mGameMode == GameMode.ChallengeLastStand)
+                else if (mApp.UsesLastStandRules())
                 {
                     flag = false;
                 }
@@ -8023,6 +8047,8 @@ namespace Lawn
 
         public int GetSurvivalFlagsCompleted()
         {
+            if (mApp.IsLastStandPoolEndless())
+                return mChallenge.mSurvivalStage; // Completed rounds, not active-wave progress.
             int numWavesPerFlag = GetNumWavesPerFlag();
             int num = mChallenge.mSurvivalStage * GetNumWavesPerSurvivalStage() / numWavesPerFlag;
             if (IsFlagWave(mCurrentWave - 1) && mBoardFadeOutCounter < 0 && mNextSurvivalStageCounter == 0)
@@ -8883,7 +8909,7 @@ namespace Lawn
 
         public int GetNumWavesPerSurvivalStage()
         {
-            if (mApp.mGameMode == GameMode.ChallengeLastStand)
+            if (mApp.UsesLastStandRules())
             {
                 return 10;
             }
@@ -8918,7 +8944,7 @@ namespace Lawn
             }
             else
             {
-                num2 = (int)(num2 + (mApp.mGameMode + mChallenge.mSurvivalStage * num));
+                num2 = unchecked((int)(num2 + (mApp.mGameMode + mChallenge.mSurvivalStage * num)));
             }
             return num2;
         }
@@ -9020,7 +9046,7 @@ namespace Lawn
         {
             for (int i = 0; i < Constants.MAX_GRIDSIZEY; i++)
             {
-                bool flag = (mApp.mGameMode == GameMode.ChallengeResodded && i <= 4) || ((mApp.IsAdventureMode() || mApp.IsQuickPlayMode()) && mLevel == 35) || (mApp.mGameMode != GameMode.ChallengeBeghouled && mApp.mGameMode != GameMode.ChallengeBeghouledTwist && mApp.mGameMode != GameMode.ChallengeZenGarden && mApp.mGameMode != GameMode.TreeOfWisdom && mApp.mGameMode != GameMode.ChallengeLastStand && !mApp.IsScaryPotterLevel() && !mApp.IsSquirrelLevel() && !mApp.IsIZombieLevel() && mApp.mGameMode != GameMode.ChallengeZombiquarium && (!StageHasRoof() || mApp.mPlayerInfo.mPurchases[23] != 0) && mPlantRow[i] != PlantRowType.Dirt);
+                bool flag = (mApp.mGameMode == GameMode.ChallengeResodded && i <= 4) || ((mApp.IsAdventureMode() || mApp.IsQuickPlayMode()) && mLevel == 35) || (mApp.mGameMode != GameMode.ChallengeBeghouled && mApp.mGameMode != GameMode.ChallengeBeghouledTwist && mApp.mGameMode != GameMode.ChallengeZenGarden && mApp.mGameMode != GameMode.TreeOfWisdom && !mApp.UsesLastStandRules() && !mApp.IsScaryPotterLevel() && !mApp.IsSquirrelLevel() && !mApp.IsIZombieLevel() && mApp.mGameMode != GameMode.ChallengeZombiquarium && (!StageHasRoof() || mApp.mPlayerInfo.mPurchases[23] != 0) && mPlantRow[i] != PlantRowType.Dirt);
                 if (flag)
                 {
                     LawnMower newLawnMower = LawnMower.GetNewLawnMower();
@@ -9950,7 +9976,7 @@ namespace Lawn
 
         public bool IsLastStandStageWithRepick()
         {
-            return mApp.mGameMode == GameMode.ChallengeLastStand && !IsLastStandFinalStage();
+            return mApp.UsesLastStandRules() && !IsLastStandFinalStage();
         }
 
         public bool GrantAchievement(AchievementId theAchievement)
@@ -10034,6 +10060,13 @@ namespace Lawn
         {
             try
             {
+                // Do not alter existing slots. The new slot has an unmistakable mode tag, so
+                // even a manually copied file cannot silently become a different mode's board.
+                if (mApp.IsLastStandPoolEndless())
+                {
+                    b.WriteLong(LastStandPoolEndlessRules.BoardFormatTag);
+                    b.WriteLong((int)mApp.mGameMode);
+                }
                 b.WriteLong(this.mLevel);
                 b.WriteLong((int)this.mApp.mGameScene);
                 b.WriteLong(Board.mPeashootersPlanted);

@@ -3193,10 +3193,15 @@ namespace Lawn
             {
                 coinType = CoinType.None;
                 mBoard.FadeOutLevel();
-                mApp.PlayFoley(FoleyType.SpawnSun);
-                for (int i = 0; i < 10; i++)
+                // The new variant credits its fixed supplement in the saved round transition.
+                // Only the original game drops the old collectible sun payout.
+                if (!mApp.IsLastStandPoolEndless())
                 {
-                    mBoard.AddCoin(aCenterX + i * 5, aCenterY, CoinType.Sun, CoinMotion.Coin);
+                    mApp.PlayFoley(FoleyType.SpawnSun);
+                    for (int i = 0; i < 10; i++)
+                    {
+                        mBoard.AddCoin(aCenterX + i * 5, aCenterY, CoinType.Sun, CoinMotion.Coin);
+                    }
                 }
             }
             else if (!mApp.IsAdventureMode())

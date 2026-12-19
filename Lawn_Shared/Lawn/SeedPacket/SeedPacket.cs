@@ -674,7 +674,7 @@ namespace Lawn
                 Deactivate();
                 return;
             }
-            if (mApp.mGameMode == GameMode.ChallengeLastStand && mBoard.mChallenge.mChallengeState != ChallengeState.LastStandOnslaught)
+            if (mApp.UsesLastStandRules() && mBoard.mChallenge.mChallengeState != ChallengeState.LastStandOnslaught)
             {
                 mTimesUsed++;
                 mActive = true;
@@ -763,7 +763,7 @@ namespace Lawn
             {
                 theSeedtype = theImitaterType;
             }
-            if (mApp.mGameMode != GameMode.ChallengeZombiquarium && mApp.mGameMode != GameMode.ChallengeBeghouled && mApp.mGameMode != GameMode.ChallengeBeghouledTwist && mApp.mGameMode != GameMode.ChallengeLastStand && !mApp.IsIZombieLevel() && !mApp.IsScaryPotterLevel())
+            if (mApp.mGameMode != GameMode.ChallengeZombiquarium && mApp.mGameMode != GameMode.ChallengeBeghouled && mApp.mGameMode != GameMode.ChallengeBeghouledTwist && !mApp.UsesLastStandRules() && !mApp.IsIZombieLevel() && !mApp.IsScaryPotterLevel())
             {
                 if (mApp.IsWhackAZombieLevel())
                 {

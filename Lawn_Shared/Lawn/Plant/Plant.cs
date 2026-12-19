@@ -1484,7 +1484,7 @@ namespace Lawn
                     return;
                 }
             }
-            if (mApp.mGameMode == GameMode.ChallengeLastStand && mBoard.mChallenge.mChallengeState != ChallengeState.LastStandOnslaught)
+            if (mApp.UsesLastStandRules() && mBoard.mChallenge.mChallengeState != ChallengeState.LastStandOnslaught)
             {
                 return;
             }
