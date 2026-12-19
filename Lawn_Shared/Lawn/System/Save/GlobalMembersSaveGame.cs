@@ -29,7 +29,7 @@ namespace Lawn
             {
                 try
                 {
-                    var buffer = new Sexy.Buffer();
+                    var buffer = Sexy.Buffer.CreateBoardWriter();
                     if (!board.SaveToFile(buffer))
                         throw new InvalidDataException("The board could not be serialized.");
                     byte[] snapshot = buffer.GetWrittenBytes();

@@ -11,6 +11,11 @@ namespace Sexy
         internal bool StrictReads { get; set; }
         internal byte[] GetWrittenBytes() => mData.ToArray();
 
+        // Only the board-save writer opts in. Read paths and other Buffer producers
+        // retain their existing behavior; the wire still uses BitConverter's byte order.
+        private readonly bool mUseBoardScalarWrites;
+        internal static Buffer CreateBoardWriter() => new Buffer(useBoardScalarWrites: true);
+
         private void ReadField(byte[] data)
         {
             if (StrictReads)
@@ -48,8 +53,13 @@ namespace Sexy
             }
         }
 
-        public Buffer()
+        public Buffer() : this(useBoardScalarWrites: false)
         {
+        }
+
+        private Buffer(bool useBoardScalarWrites)
+        {
+            mUseBoardScalarWrites = useBoardScalarWrites;
             mDataBitSize = 0;
             mReadBitPos = 0;
             mWriteBitPos = 0;
@@ -147,6 +157,11 @@ namespace Sexy
 
         public void WriteBoolean(bool theBool)
         {
+            if (mUseBoardScalarWrites)
+            {
+                mData.WriteByte(theBool ? (byte)1 : (byte)0);
+                return;
+            }
             byte[] bytes = BitConverter.GetBytes(theBool);
             mData.Write(bytes, 0, bytes.Length);
         }
@@ -177,12 +192,26 @@ namespace Sexy
 
         public void WriteShort(short theShort)
         {
+            if (mUseBoardScalarWrites)
+            {
+                Span<byte> scalar = stackalloc byte[sizeof(short)];
+                BitConverter.TryWriteBytes(scalar, theShort);
+                mData.Write(scalar);
+                return;
+            }
             byte[] bytes = BitConverter.GetBytes(theShort);
             mData.Write(bytes, 0, bytes.Length);
         }
 
         public void WriteLong(int theLong)
         {
+            if (mUseBoardScalarWrites)
+            {
+                Span<byte> scalar = stackalloc byte[sizeof(int)];
+                BitConverter.TryWriteBytes(scalar, theLong);
+                mData.Write(scalar);
+                return;
+            }
             byte[] bytes = BitConverter.GetBytes(theLong);
             mData.Write(bytes, 0, bytes.Length);
         }
@@ -233,12 +262,26 @@ namespace Sexy
 
         public void WriteFloat(float theFloat)
         {
+            if (mUseBoardScalarWrites)
+            {
+                Span<byte> scalar = stackalloc byte[sizeof(float)];
+                BitConverter.TryWriteBytes(scalar, theFloat);
+                mData.Write(scalar);
+                return;
+            }
             byte[] bytes = BitConverter.GetBytes(theFloat);
             mData.Write(bytes, 0, bytes.Length);
         }
 
         public void WriteDouble(double theDouble)
         {
+            if (mUseBoardScalarWrites)
+            {
+                Span<byte> scalar = stackalloc byte[sizeof(double)];
+                BitConverter.TryWriteBytes(scalar, theDouble);
+                mData.Write(scalar);
+                return;
+            }
             byte[] bytes = BitConverter.GetBytes(theDouble);
             mData.Write(bytes, 0, bytes.Length);
         }
