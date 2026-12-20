@@ -1,0 +1,206 @@
+NEXT Noncommercial and Service Source License 1.0
+Project-specific identifier: LicenseRef-NEXT-Noncommercial-Service-1.0
+
+PART I. PUBLIC LICENSE
+
+1. Scope
+
+A "Covered Contribution" is a work or identifiable change expressly
+designated for this Public License in the repository's scope list by a
+rightsholder entitled to make that grant. A "Covered Version" is a
+version of NEXT containing a Covered Contribution, including a
+modified version based on it. Material is not brought within the Public
+License merely because it appears in the same repository, branch, or
+file.
+
+This Public License does not revoke or limit rights validly received
+under other terms, including upstream or historical MIT grants. It
+does not grant rights to original game assets, trademarks, independent
+third-party components, or material whose rights have not been
+confirmed. Personal settings, saves and benchmark results, and
+independent player creations are not covered merely because the
+program reads or produces them.
+
+2. Noncommercial permission and video exception
+
+Subject to this Public License, the rightsholder permits you to use,
+copy, modify, and distribute Covered Contributions and to deploy
+Covered Versions for noncommercial purposes. Personal play, study,
+private noncommercial modifications, and noncommercial development
+and testing that is not open to external users do not require
+publication of private changes.
+
+Unless the relevant rightsholder separately authorizes it in writing,
+you may not use a Covered Contribution or a product, program, or
+service containing it for direct or indirect commercial benefit.
+Examples include selling copies or access, paid installation or
+hosting, charging subscription fees, carrying paid advertising or
+sponsorship through the version, or bundling it with or using it to
+attract customers to a paid product or service. Offering something at
+no charge or publishing source does not itself authorize commercial
+use.
+
+You may make ordinary, freely viewable demonstrations, guides,
+recorded videos, and livestreams in which the audience watches
+gameplay. You may receive ordinary advertising revenue shares from
+the video platform's standard creator program. Comments, chat, and
+questions do not make the audience operators of the game. This
+exception does not authorize direct paid promotions or sponsorships,
+paid or members-only viewing, selling APKs or membership access,
+paid gameplay or hosting services, or giving viewers control of a
+remotely running game. If the creator separately distributes a
+modified version or operates a hosted service, Sections 3 and 4
+apply independently as appropriate. This exception does not grant
+rights to EA game footage, music, trademarks, or third-party
+content.
+
+3. Distribution of modified versions
+
+When you provide another person with a modified Covered Version,
+including as source, a binary, an APK, an installer, or an image,
+you must publish that version's Corresponding Source as described in
+Section 5. Free distribution is subject to the same requirement.
+If you redistribute an already compliant version without changes,
+you may point to its still-available, exact source release instead
+of reuploading it if you preserve the applicable notices and source
+information.
+
+Corresponding Source is the complete editable source needed to
+understand, modify, and rebuild the version actually distributed.
+Include its changes, necessary tightly integrated implementation,
+build scripts, project files, required configuration, and the
+versions and lawful means of obtaining required dependencies. A
+sample, an older release, a decompilation, or a patch for a baseline
+that cannot be obtained does not satisfy this requirement. You need
+not reproduce the original distributor's signatures or provide their
+signing keys.
+
+4. Hosted services
+
+If you run a Covered Version and provide external users with its
+functionality remotely as a service, Section 5 applies even if you
+did not modify it yourself, distribute no copy, or admit outside
+users only by invitation or login. Providing the program's core
+functionality through another interface or proxy does not avoid this
+section.
+
+In addition to the Corresponding Source for the deployed version,
+publish the source and deployment materials you control that are
+necessary for another person to run a service with equivalent core
+functionality. Include the applicable custom entry points and APIs,
+service management software, automated build and deployment scripts,
+editable container or infrastructure definitions, configuration
+templates, and any custom storage, scheduling, monitoring, or backup
+software actually required to run that service. Identify versions,
+dependencies, and setup steps. Systems not involved in delivering
+this service are outside this requirement.
+
+Ordinary local gameplay with network access, downloading assets or
+updates, sending saves or benchmark results, merely hosting a file
+download, and independent services that do not provide the program's
+functionality do not by themselves trigger this section. Merely
+publishing or watching the videos and livestreams described in
+Section 2 is not distribution or hosting of the program. Offering a
+download of the modified program or giving the audience remote
+control of the running game is assessed separately under Section 3
+or this section, respectively.
+
+Standard systems, general-purpose tools, and independent third-party
+services retain their own terms. For those dependencies, identify the
+interfaces, precise versions, and lawful means to obtain them, or
+provide a working alternative that can lawfully be obtained and used
+to reproduce the service. No one is required by this Public License
+to disclose a cloud provider's underlying code, production accounts,
+keys, private data or saves, or game assets they are not entitled to
+distribute. This does not excuse withholding the necessary
+implementation of the modified program or hosted service itself. If
+a critical part cannot lawfully be disclosed or replaced and the
+version or service cannot therefore be rebuilt, obtain permission,
+use a compliant alternative, or do not distribute that version or
+offer that service under this Public License.
+
+5. Publishing the source and preserving notices
+
+Publish the required source no later than the first distribution or
+the first availability of the relevant service. Provide a public
+download or repository that any person can access at no charge,
+without login, a purchase, a permission request, or supplying
+personal information. Point to it from the download location or
+materials accompanying the release, or from the service interface
+or public user instructions, as applicable. Identify the exact
+release, revision, or build. Keep that link and source available
+while you continue distributing that version or offering that
+service. A link that points only to a changing latest version is not
+enough. You do not have to submit changes to the upstream project.
+
+Preserve applicable copyright, origin, and licensing notices, and
+clearly identify your modified release. For required corresponding
+source you publish and have authority to license, permit recipients
+to use, modify, and redistribute it under this Public License and
+do not add restrictions on the exercise of those rights. Components
+under separate licenses remain available under their own terms;
+they are not unilaterally relicensed by being deployed alongside
+a Covered Contribution.
+
+6. Termination, warranty, and text
+
+If you violate this Public License, it no longer authorizes the use
+in question; stop unauthorized use, distribution, or operation.
+Reinstatement requires express agreement from the relevant
+rightsholder. This does not affect lawful rights independently
+held under other licenses or rights lawfully obtained by those
+who comply with their applicable terms.
+
+To the extent permitted by applicable law, the material is provided
+as is, without express or implied warranties, including
+merchantability, fitness for a particular purpose, and
+noninfringement. Except where liability cannot lawfully be
+excluded, the rightsholder is not liable for losses arising from
+use of the material.
+
+The applicable version is the one expressly designated for the
+contribution in the scope list. Later revisions do not automatically
+alter an existing grant. This English text is authoritative;
+translations are provided for reference.
+
+No provision in Part I is a condition of the independent grant
+in Part II.
+
+PART II. INDEPENDENT DIRECT COPYRIGHT GRANT TO ELECTRONIC ARTS INC.
+
+For each contribution that the scope list expressly designates for
+this independent grant, and only insofar as the granting rightsholder
+is entitled to grant the relevant copyright rights, that rightsholder
+separately grants Electronic Arts Inc., without charge, permission to
+use, copy, modify, create derivative works from, release, distribute,
+run, and offer services incorporating that contribution. This grant
+covers Electronic Arts Inc. acting directly on its own behalf in
+its official capacity as a Plants vs. Zombies rightsholder,
+including commercial and closed-source activity.
+
+Electronic Arts Inc. receives this permission independently and is
+not required to accept or comply with any provision of Part I for
+activity authorized by this grant. The noncommercial restriction,
+source-disclosure obligations, public-license notice requirements,
+termination provisions, and all other Part I provisions do not
+apply to such activity. The grant is not conditional on acceptance
+of the Public License or on any public undertaking.
+
+This instrument presently names only Electronic Arts Inc. Another
+legal entity may receive the same independent grant only if its
+status as an official rightsholder for the relevant Plants vs.
+Zombies content has been verified and the granting rightsholder
+separately names the entity and contribution in an express written
+grant. Affiliates, licensees, distributors, contractors, operators,
+and players do not receive this grant by affiliation, by appearing
+under the EA brand, or by receiving a product. This grant does not
+confer a right to transfer or sublicense the grant itself and does
+not grant patent rights. Any extension requires express authorization
+from a rightsholder entitled to grant it.
+
+This is a grant of copyright permission in the designated
+contributions, not a grant of another party's rights or of rights
+to original game assets or trademarks. It does not signify
+acceptance, participation, affiliation, approval, or endorsement by
+EA. Rights available under independent grants are not reduced.
+This English text is authoritative; translations are for reference.
