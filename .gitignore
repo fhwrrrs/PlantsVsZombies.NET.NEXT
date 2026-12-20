@@ -353,3 +353,7 @@ Contents
 /Lawn_PCGL/Content
 /Lawn_PCDX/Content
 /LawnProject
+
+# Local opt-in Vulkan build outputs (never commit artifacts or game Content).
+/artifacts/android-vulkan/
+/Lawn_PCVK/Content/

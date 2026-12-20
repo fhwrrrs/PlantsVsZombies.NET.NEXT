@@ -306,18 +306,8 @@ namespace Lawn
             base.SafeDeleteWidget(mTitleScreen);
             mTitleScreen = null;
             mResourceManager.DeleteImage("IMAGE_TITLESCREEN");
-            if (mRestoreLocation == RestoreLocation.Board)
-            {
-                bool keepVariant = mRestoreGameMode == GameMode.ChallengeLastStandPoolEndless && mPlayerInfo != null &&
-                    HasLastStandPoolSave(LawnCommon.GetSavedGameName(mRestoreGameMode, (int)mPlayerInfo.mId));
-                if (RestoreGame())
-                    return;
-                if (keepVariant)
-                {
-                    ShowLastStandPoolReadError();
-                    return;
-                }
-            }
+            if (mRestoreLocation == RestoreLocation.Board && RestoreGame())
+                return;
             ShowGameSelector();
             if (Main.LOW_MEMORY_DEVICE)
             {
@@ -372,6 +362,12 @@ namespace Lawn
 
         public override IEnumerable<bool> LoadingThreadAfterWorks()
         {
+#if ANDROID_VULKAN_BRIDGE
+            // The filters below may sample/read back the GPU-converted atlas.
+            // Do not start them in the same unsubmitted frame as its conversion.
+            while (AndroidVulkanBridge.LastConversionPresentation == AndroidVulkanBridge.PresentedTicks)
+                yield return true;
+#endif
             while (mTexturesToBePremultiplied.Count > 0)
             {
                 GlobalStaticVars.gSexyAppBase.mResourceManager.PremultiplyTexture(mTexturesToBePremultiplied.Pop(), true);
@@ -751,17 +747,19 @@ namespace Lawn
             }
         }
 
-        public void KillBoard()
+        public void KillBoard() => KillBoard(preserveStoredGame: false);
+
+        private void KillBoard(bool preserveStoredGame)
         {
             FinishModelessDialogs();
             KillSeedChooserScreen();
             if (mBoard != null)
             {
-                if (mBoard.mLevelComplete || (mGameScene == GameScenes.ZombiesWon && mBoardResult == BoardResult.Lost || mBoardResult == BoardResult.Won) || mBoardResult == BoardResult.Cheat)
+                if (!preserveStoredGame && mPlayerInfo != null && (mBoard.mLevelComplete
+                    || (mGameScene == GameScenes.ZombiesWon && mBoardResult == BoardResult.Lost)
+                    || mBoardResult is BoardResult.Won or BoardResult.Cheat))
                 {
-                    var savedGameName = LawnCommon.GetSavedGameName(mGameMode, (int)mPlayerInfo.mId);
-                    Debug.Log(DebugType.Info, $"{this.GetType()}: Erasing {savedGameName} as the level {mGameMode} has {mBoardResult}.");
-                    base.EraseFile(savedGameName);
+                    ClearCompletedBoardSave();
                 }
                 mBoard.DisposeBoard();
                 mWidgetManager.RemoveWidget(mBoard);
@@ -770,9 +768,11 @@ namespace Lawn
             }
         }
 
-        public void MakeNewBoard()
+        public void MakeNewBoard() => MakeNewBoard(preserveStoredGame: false);
+
+        private void MakeNewBoard(bool preserveStoredGame)
         {
-            KillBoard();
+            KillBoard(preserveStoredGame);
             mBoard = new Board(this);
             mBoard.Resize(Constants.Board_Offset_AspectRatio_Correction, 0, mWidth, mHeight);
             mWidgetManager.AddWidget(mBoard);
@@ -791,20 +791,8 @@ namespace Lawn
 
         public bool TryLoadGame()
         {
-            string savedGameName = LawnCommon.GetSavedGameName(mGameMode, (int)mPlayerInfo.mId);
             mMusic.StopAllMusic();
-            if (base.FileExists(savedGameName))
-            {
-                MakeNewBoard();
-                if (mBoard.LoadGame(savedGameName))
-                {
-                    mFirstTimeGameSelector = false;
-                    DoContinueDialog();
-                    return true;
-                }
-                DiscardFailedBoardLoad();
-            }
-            return false;
+            return ContinueOrOfferRecovery(resumeBackground: false);
         }
 
         internal override void NewGame()
@@ -820,26 +808,11 @@ namespace Lawn
 
         public bool RestoreGame()
         {
-            string savedGameName = LawnCommon.GetSavedGameName(mRestoreGameMode, (int)mPlayerInfo.mId);
+            if (mPlayerInfo == null || !HasBoardSave(mRestoreGameMode))
+                return false;
             mMusic.StopAllMusic();
-            if (base.FileExists(savedGameName))
-            {
-                mGameMode = mRestoreGameMode;
-                MakeNewBoard();
-                if (mBoard.LoadGame(savedGameName))
-                {
-                    if (mBoard.mNextSurvivalStageCounter != 1)
-                    {
-                        string savedGameName2 = LawnCommon.GetSavedGameName(mRestoreGameMode, (int)mPlayerInfo.mId);
-                        base.EraseFile(savedGameName2);
-                    }
-                    mBoard.Pause(false);
-                    DoPauseDialog();
-                    return true;
-                }
-                DiscardFailedBoardLoad();
-            }
-            return false;
+            mGameMode = mRestoreGameMode;
+            return ContinueOrOfferRecovery(resumeBackground: true);
         }
 
         public void RestartLoopingSounds()
@@ -903,19 +876,16 @@ namespace Lawn
                 return;
             }
             mGameMode = theGameMode;
-            string savedGameName = LawnCommon.GetSavedGameName(mGameMode, (int)mPlayerInfo.mId);
-            bool keepVariantSave = theLookForSavedGame && IsLastStandPoolEndless() &&
-                HasLastStandPoolSave(savedGameName);
             if (theLookForSavedGame && TryLoadGame())
             {
                 return;
             }
-            if (keepVariantSave)
+            if (!theLookForSavedGame && !TryArchiveCurrentBoard(out string storageError))
             {
-                ShowLastStandPoolReadError();
+                BeginBoardRecovery("Old files could not be protected.",
+                    storageError, canKeepPlaying: mBoard != null);
                 return;
             }
-            base.EraseFile(savedGameName);
             NewGame();
             if (mGameMode == GameMode.ChallengeZenGarden && !mPlayerInfo.mZenGardenTutorialComplete)
             {
@@ -1257,7 +1227,9 @@ namespace Lawn
             }
             if (!mShutdown)
             {
-                for (int i = 0; i < 60; i++)
+                bool preserveOnShutdown = BoardSaveChoicePending;
+                bool saveBoardOnShutdown = !preserveOnShutdown && !boardSaveHandledForWindowExit;
+                for (int i = 0; i <= BoardRecoveryDialogId; i++)
                 {
                     KillDialog(i);
                 }
@@ -1265,8 +1237,9 @@ namespace Lawn
                 {
                     mBoardResult = BoardResult.QuitApp;
                     mWidgetManager.mDownButtons = 0;
-                    mBoard.TryToSaveGame();
-                    KillBoard();
+                    if (saveBoardOnShutdown)
+                        mBoard.TryToSaveGame();
+                    KillBoard(preserveStoredGame: preserveOnShutdown);
                     WriteCurrentUserConfig();
                 }
                 mProfileMgr.Save();
@@ -1344,7 +1317,11 @@ namespace Lawn
             if (mPlayerInfo == null)
             {
                 PlayerInfo anyProfile = mProfileMgr.GetAnyProfile();
+#if ANDROID_VULKAN_BRIDGE || DESKTOP_VULKAN
+                if (anyProfile != null && !MediaPlayer.GameHasControl)
+#else
                 if (!MediaPlayer.GameHasControl)
+#endif
                 {
                     anyProfile.mMusicVolume = MediaPlayer.Volume;
                 }
@@ -1554,8 +1531,12 @@ namespace Lawn
                     return;
                 case 22:
                     KillDialog(22);
+                    if (!mBoard.TrySaveManually(out string saveError))
+                    {
+                        BeginBoardRecovery("The game could not finish saving.", saveError, canKeepPlaying: true);
+                        return;
+                    }
                     mBoardResult = BoardResult.Quit;
-                    mBoard.TryToSaveGame();
                     DoBackToMain();
                     return;
                 case 23:
@@ -1789,6 +1770,7 @@ namespace Lawn
                 }
                 CheckForGameEnd();
             }
+            UpdateBoardRecovery();
             //Console.WriteLine(perfTimer.Elapsed.TotalMilliseconds);
         }
 
@@ -2980,7 +2962,7 @@ namespace Lawn
 
         public int GetNumTrophies(ChallengePage thePage)
         {
-            int num = 0;
+            int num = thePage == ChallengePage.Challenge && HasBeatenChallenge(GameMode.ChallengeZombiquarium) ? 1 : 0;
             for (int i = 1; i < 69; i++)
             {
                 ChallengeDefinition challengeDefinition = ChallengeScreen.gChallengeDefs[i - 1];
@@ -3426,20 +3408,7 @@ namespace Lawn
                     {
                         mPlayerInfo.mNeedsMessageOnGameSelector = true;
                         mPlayerInfo.mMiniGamesUnlockable = (int)GameMode.MiniGameCount;
-                        int num = 0;
-                        if (HasBeatenChallenge(GameMode.ChallengeWarAndPeas))
-                        {
-                            num++;
-                        }
-                        if (HasBeatenChallenge(GameMode.ChallengeWallnutBowling))
-                        {
-                            num++;
-                        }
-                        if (HasBeatenChallenge(GameMode.ChallengeSlotMachine))
-                        {
-                            num++;
-                        }
-                        mPlayerInfo.mMiniGamesUnlocked += num;
+                        UpdateMiniGameUnlockCount(GetNumTrophies(ChallengePage.Challenge));
                     }
                 }
                 else
@@ -3523,19 +3492,12 @@ namespace Lawn
                 else
                 {
                     flag = !HasBeatenChallenge(mGameMode);
-                    int currentChallengeIndex2 = GetCurrentChallengeIndex();
-                    mPlayerInfo.mChallengeRecords[currentChallengeIndex2]++;
-                    if (mPlayerInfo.mMiniGamesUnlocked < mPlayerInfo.mMiniGamesUnlockable)
+                    int previousTrophies = GetNumTrophies(ChallengePage.Challenge);
+                    mPlayerInfo.mChallengeRecords[GetCurrentChallengeIndex()]++;
+                    int trophies = GetNumTrophies(ChallengePage.Challenge);
+                    if (flag && trophies > previousTrophies && UpdateMiniGameUnlockCount(trophies) && HasFinishedAdventure())
                     {
-                        mPlayerInfo.mMiniGamesUnlocked++;
-                    }
-                    if (flag && HasFinishedAdventure())
-                    {
-                        int numTrophies2 = GetNumTrophies(ChallengePage.Challenge);
-                        if (numTrophies2 <= 17)
-                        {
-                            mPlayerInfo.mHasNewMiniGame = true;
-                        }
+                        mPlayerInfo.mHasNewMiniGame = true;
                     }
                 }
             }
@@ -3546,6 +3508,16 @@ namespace Lawn
             }
             WriteCurrentUserConfig();
             return flag;
+        }
+
+        // PC 1.0.0.1051 exposes the first three cards, then one for each
+        // distinct mini-game trophy. Do not relock cards opened by older builds.
+        private bool UpdateMiniGameUnlockCount(int trophies)
+        {
+            int available = Math.Min(mPlayerInfo.mMiniGamesUnlockable, 3 + trophies);
+            if (available <= mPlayerInfo.mMiniGamesUnlocked) return false;
+            mPlayerInfo.mMiniGamesUnlocked = available;
+            return true;
         }
 
         public bool CanDoDaisyMode()
@@ -3580,8 +3552,7 @@ namespace Lawn
 
         public bool SaveFileExists()
         {
-            string savedGameName = LawnCommon.GetSavedGameName(GameMode.Adventure, (int)mPlayerInfo.mId);
-            return base.FileExists(savedGameName);
+            return HasBoardSave(GameMode.Adventure);
         }
 
         public void Vibrate(TimeSpan? vibrationTime = null)
@@ -3626,6 +3597,7 @@ namespace Lawn
 
         public void DrawBlackFrame(Graphics g)
         {
+#if !ANDROID_VULKAN_BRIDGE
             var drawMode = g.GetDrawMode();
             g.SetDrawMode(Graphics.DrawMode.DRAWMODE_NORMAL);
             var color = g.GetColor();
@@ -3675,6 +3647,7 @@ namespace Lawn
             }
             g.SetColor(color);
             g.SetDrawMode(drawMode);
+#endif
         }
         public void DrawDebugInfo(GameTime gameTime)
         {

@@ -349,6 +349,10 @@ namespace Sexy
             Graphics.primitiveBatch = Graphics.gPrimitiveBatch;
             Graphics.quadEffect = new BasicEffect(GraphicsState.mGraphicsDeviceManager.GraphicsDevice);
             Graphics.quadEffect.LightingEnabled = false;
+#if ANDROID_VULKAN_BRIDGE
+            androidGraphicsTarget = androidClipTarget = null;
+            Graphics.primitiveBatch.SetupMatrices();
+#endif
         }
 
         public virtual void Dispose()
@@ -381,7 +385,12 @@ namespace Sexy
             BlendState blendState = (mDrawMode == Graphics.DrawMode.DRAWMODE_ADDITIVE) ? Graphics.additiveState : BlendState.AlphaBlend;
             GraphicsDevice.BlendState = blendState;
             //
+#if ANDROID_VULKAN_BRIDGE
+            var matrix = androidGraphicsTarget == null ? AndroidVulkanBridge.Scene.SpriteScale : Matrix.Identity;
+            rasterState = AndroidRasterizer(GraphicsDevice, rasterState);
+#else
             var matrix = GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleMatrix * GlobalStaticVars.gSexyAppBase.mScreenScales.TranslationMatrix;
+#endif
             //
             if (Graphics.gTransformStack.empty<SexyTransform2D>())
             {
@@ -427,10 +436,14 @@ namespace Sexy
             else if (Graphics.primitiveBatch.HasBegun)
             {
                 Graphics.DrawMode currentlyActiveDrawMode = this.currentlyActiveDrawMode;
+#if ANDROID_VULKAN_BRIDGE
+                GraphicsDevice.RasterizerState = AndroidRasterizer(GraphicsDevice, RasterizerState.CullNone);
+#else
                 if (Graphics.hardwareClippingEnabled)
                 {
                     GraphicsDevice.RasterizerState = Graphics.hardwareClipState;
                 }
+#endif
             }
             else
             {
@@ -442,10 +455,14 @@ namespace Sexy
                 {
                     GraphicsDevice.BlendState = BlendState.AlphaBlend;
                 }
+#if ANDROID_VULKAN_BRIDGE
+                GraphicsDevice.RasterizerState = AndroidRasterizer(GraphicsDevice, RasterizerState.CullNone);
+#else
                 if (Graphics.hardwareClippingEnabled)
                 {
                     GraphicsDevice.RasterizerState = Graphics.hardwareClipState;
                 }
+#endif
             }
             currentlyActiveDrawMode = theDrawingMode;
             mDrawMode = theDrawingMode;
@@ -468,6 +485,11 @@ namespace Sexy
             }
             mDestImage = renderTarget;
             GraphicsDevice.SetRenderTarget(mDestImage);
+#if ANDROID_VULKAN_BRIDGE
+            androidGraphicsTarget = renderTarget;
+            if (renderTarget == null)
+                AndroidVulkanBridge.BindScene(GraphicsDevice);
+#endif
             if (renderTarget == null)
             {
                 primitiveBatch.SetupMatrices();
@@ -827,6 +849,11 @@ namespace Sexy
             {
                 Graphics.primitiveBatch.End();
             }
+#if ANDROID_VULKAN_BRIDGE
+            // This 3D-style quad uses its own NDC projection; the same physical
+            // viewport and scissor still apply, without a second UI matrix.
+            GraphicsDevice.RasterizerState = AndroidRasterizer(GraphicsDevice, RasterizerState.CullNone);
+#endif
             Graphics.quadEffect.World = world;
             Graphics.quadEffect.View = view;
             Graphics.quadEffect.Projection = projection;
@@ -1130,11 +1157,15 @@ namespace Sexy
             }
             else
             {
+#if ANDROID_VULKAN_BRIDGE
+                aClipRect = new TRect(0, 0, AndroidSceneViewport.Width, AndroidSceneViewport.Height);
+#else
                 ScreenScales s = GlobalStaticVars.gSexyAppBase.mScreenScales;
                 aClipRect = new TRect(0 - (int)(s.mTransX / s.mScaleFactor), 0 - (int)(s.mTransY / s.mScaleFactor),
                     (int)(s.mWidth / s.mScaleFactor), (int)(s.mHeight / s.mScaleFactor)
                     );
                 //aClipRect = new TRect(0, 0, GlobalStaticVars.gSexyAppBase.mWidth, GlobalStaticVars.gSexyAppBase.mHeight);
+#endif
             }
             mClipRect = aClipRect;
         }
@@ -1603,7 +1634,12 @@ namespace Sexy
 
         public bool MatchesHardWareClipRect(TRect clip)
         {
+#if ANDROID_VULKAN_BRIDGE
+            return hardwareClippingEnabled && ReferenceEquals(androidClipTarget, androidGraphicsTarget) &&
+                hardwareClippedRectangle == (TRect)AndroidClip(clip);
+#else
             return Graphics.hardwareClippedRectangle == clip.Intersection(new TRect(0, 0, base.mScreenWidth, base.mScreenHeight));
+#endif
         }
 
         public void HardwareClip()
@@ -1614,6 +1650,9 @@ namespace Sexy
         public void HardwareClip(SpriteSortMode spriteSortMode)
         {
             EndFrame();
+#if ANDROID_VULKAN_BRIDGE
+            AndroidSetClip(mClipRect);
+#else
             TRect aRect = mClipRect;
             if (!mIsOffscreen) // if the graphics isn't on screen, the transformation won't apply
                 GlobalStaticVars.gSexyAppBase.mScreenScales.Scale(ref aRect);
@@ -1624,6 +1663,7 @@ namespace Sexy
             if (!mIsOffscreen)	// see above
                 GlobalStaticVars.gSexyAppBase.mScreenScales.Scale(ref bRect);
             Graphics.hardwareClippedRectangle = bRect;
+#endif
             BeginFrame(Graphics.hardwareClipState, spriteSortMode);
         }
 
@@ -1645,11 +1685,15 @@ namespace Sexy
             EndFrame();
             theClip.mX += mTransX;
             theClip.mY += mTransY;
+#if ANDROID_VULKAN_BRIDGE
+            AndroidSetClip(theClip);
+#else
             GlobalStaticVars.gSexyAppBase.mScreenScales.Scale(ref theClip);
             Rectangle rectangle = theClip.Intersection(new TRect(0, 0, base.mScreenWidth, base.mScreenHeight));
             Graphics.hardwareClippingEnabled = true;
             Graphics.hardwareClippedRectangle = (TRect)rectangle;
             GraphicsDevice.ScissorRectangle = rectangle;
+#endif
             BeginFrame(Graphics.hardwareClipState, sortMode);
         }
 
@@ -1674,6 +1718,38 @@ namespace Sexy
             AddressW = TextureAddressMode.Clamp,
             Filter = TextureFilter.Linear
         };
+
+#if ANDROID_VULKAN_BRIDGE
+        // Graphics owns these target changes. The resource importer and filter
+        // atlas use their own SpriteBatch and restore target/viewport/scissor.
+        private static RenderTarget2D androidGraphicsTarget, androidClipTarget;
+
+        private static Rectangle AndroidClip(Rectangle logical) =>
+            androidGraphicsTarget == null ? AndroidVulkanBridge.Scene.Clip(logical) :
+                Rectangle.Intersect(logical, androidGraphicsTarget.Bounds);
+
+        private void AndroidSetClip(TRect logical)
+        {
+            hardwareClippingEnabled = true;
+            androidClipTarget = androidGraphicsTarget;
+            hardwareClippedRectangle = (TRect)AndroidClip(logical);
+        }
+
+        internal static RasterizerState AndroidRasterizer(GraphicsDevice device, RasterizerState fallback)
+        {
+            if (hardwareClippingEnabled && ReferenceEquals(androidClipTarget, androidGraphicsTarget))
+            {
+                device.ScissorRectangle = hardwareClippedRectangle;
+                return hardwareClipState;
+            }
+            if (androidGraphicsTarget == null && AndroidVulkanBridge.Scene.CanDraw)
+            {
+                device.ScissorRectangle = AndroidVulkanBridge.Scene.Board;
+                return hardwareClipState;
+            }
+            return ReferenceEquals(fallback, hardwareClipState) ? null : fallback;
+        }
+#endif
 
         private static bool hardwareClippingEnabled;
 

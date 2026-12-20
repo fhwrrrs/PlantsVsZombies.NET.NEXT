@@ -1,0 +1,3 @@
+# Preserve verbatim upstream notices and unified patch context.
+licenses/** -text -whitespace
+*.patch -text -whitespace

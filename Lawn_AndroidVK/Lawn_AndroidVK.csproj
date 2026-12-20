@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android36.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);ANDROID_VULKAN_BRIDGE</DefineConstants>
+    <SupportedOSPlatformVersion>29.0</SupportedOSPlatformVersion>
+    <OutputType>Library</OutputType>
+    <AssemblyName>Lawn</AssemblyName>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <PublishTrimmed>false</PublishTrimmed>
+    <DisableImplicitAndroidDexing>true</DisableImplicitAndroidDexing>
+    <PvzVulkanArtifacts Condition="'$(PvzVulkanArtifacts)' == ''">$(MSBuildThisFileDirectory)../artifacts/android-vulkan</PvzVulkanArtifacts>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="MonoGame.Framework"><HintPath>$(PvzVulkanArtifacts)/MonoGame.Framework.dll</HintPath></Reference>
+    <Compile Include="AndroidVulkanBridge.cs;AndroidLawnEntry.cs;AndroidImeDispatch.cs;AndroidSceneViewport.cs" />
+    <Compile Include="../Lawn_PCGL/**/*.cs" Exclude="../Lawn_PCGL/PlantsVsZombies.cs;../Lawn_PCGL/Audio/DesktopGlVorbisCompatibility.cs;../Lawn_PCGL/obj/**;../Lawn_PCGL/bin/**" />
+    <PackageReference Include="FontStashSharp.MonoGame" Version="1.3.6" />
+    <PackageReference Include="Lidgren.Network.Core2" Version="1.0.0" />
+    <PackageReference Include="MLEM.Data" Version="5.2.0" />
+    <PackageReference Include="MonoGame.IMEHelper.Common" Version="0.9.0" />
+  </ItemGroup>
+  <Import Project="../Lawn_Shared/Lawn_Shared.projitems" Label="Shared" />
+  <Import Project="../MonoGame.Framework.Net/MonoGame.Framework.Net.projitems" Label="Shared" />
+  <ItemGroup>
+    <EmbeddedResource Update="../Lawn_Shared/Lawn/Strings.resources" LogicalName="Lawn.Strings.resources" />
+    <EmbeddedResource Update="../Lawn_Shared/Microsoft.Xna.Framework.RuntimeProfile" LogicalName="Microsoft.Xna.Framework.RuntimeProfile" />
+    <EmbeddedResource Update="../Lawn_Shared/Microsoft.Xna.Framework.XlastConfiguration" LogicalName="Microsoft.Xna.Framework.XlastConfiguration" />
+  </ItemGroup>
+  <Target Name="RequireVulkanFramework" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(PvzVulkanArtifacts)/MonoGame.Framework.dll')"
+      Text="Build or specify the Android Vulkan MonoGame artifacts first (PvzVulkanArtifacts)." />
+  </Target>
+</Project>

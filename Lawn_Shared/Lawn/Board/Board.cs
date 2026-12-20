@@ -19,7 +19,10 @@ namespace Lawn
             {
                 throw new Exception("Board Level does not match player level.");
             }
-            mApp.mGameScene = (GameScenes)b.ReadLong();
+            var savedScene = (GameScenes)b.ReadLong();
+            if (savedScene != GameScenes.Playing)
+                throw new System.IO.InvalidDataException("The saved board was not in a playable scene.");
+            mApp.mGameScene = savedScene;
             Board.mPeashootersPlanted = b.ReadLong();
             mNomNomNomAchievementTracker = b.ReadBoolean();
             mNoFungusAmongUsAchievementTracker = b.ReadBoolean();
@@ -159,7 +162,7 @@ namespace Lawn
             mScoreNextMowerCounter = b.ReadLong();
             mShowShovel = b.ReadBoolean();
             mSeedBank = new SeedBank();
-            mSeedBank.LoadFromFile(b);
+            if (!mSeedBank.LoadFromFile(b)) throw new System.IO.InvalidDataException("Invalid seed bank in board snapshot.");
             mSodPosition = b.ReadLong();
             mSpecialGraveStoneX = b.ReadLong();
             mSpecialGraveStoneY = b.ReadLong();
@@ -200,7 +203,7 @@ namespace Lawn
                     mZombiesInWave[num13, num14] = (ZombieType)b.ReadLong();
                 }
             }
-            if (b.ReadLong() != SAVE_CHECK_NUMBER)
+            if (!mSeedBank.ReadBoardExtension(b) || b.ReadLong() != SAVE_CHECK_NUMBER)
             {
                 throw new Exception("Check number mismatch while loading.");
             }
@@ -971,24 +974,41 @@ namespace Lawn
 
         public void SaveGame(string theFilePath)
         {
-            GlobalMembersSaveGame.LawnSaveGame(this, theFilePath);
+            var store = new BoardSaveStore(mApp.applicationStoragePath, theFilePath);
+            if (!GlobalMembersSaveGame.TryWriteBoard(this, store, BoardSaveSource.Normal, out string error))
+                mApp.QueueBoardSaveError(error);
         }
 
         public bool LoadGame(string theFilePath)
         {
-            if (!GlobalMembersSaveGame.LawnLoadGame(this, theFilePath))
+            try
             {
-                if (mApp.IsLastStandPoolEndless())
-                    Debug.Log(DebugType.Warn, "Could not load Last Stand: Pool (Endless); refusing the snapshot.");
-                else
-                    Debug.Log(DebugType.Warn, $"{this.GetType()}: Loading of gamemode {mApp?.mGameMode}:\"{TodStringFile.TodStringTranslate(mLevelStr ?? string.Empty)}\" ({(int)mApp?.mGameMode}:{mLevel}) from path {theFilePath} has been failed. Creating a backup and clear...");
+                return TryLoadBoardBytes(new BoardSaveStore(mApp.applicationStoragePath, theFilePath).Read(BoardSaveSource.Normal), out _);
+            }
+            catch (Exception error) when (BoardSaveStore.IsFileError(error))
+            {
+                Debug.Log(DebugType.Warn, "Cannot read board save: " + error.Message);
                 return false;
             }
-            LoadBackgroundImages();
-            ResetFPSStats();
-            UpdateLayers();
-            Debug.Log(DebugType.Info, $"{this.GetType()}: Loaded gamemode {mApp?.mGameMode}:\"{TodStringFile.TodStringTranslate(mLevelStr ?? string.Empty)}\" ({(int)mApp?.mGameMode}:{mLevel})");
-            return true;
+        }
+
+        internal bool TryLoadBoardBytes(byte[] data, out string error)
+        {
+            if (!GlobalMembersSaveGame.TryReadBoard(this, data, out error))
+                return false;
+            try
+            {
+                LoadBackgroundImages();
+                ResetFPSStats();
+                UpdateLayers();
+                Debug.Log(DebugType.Info, $"{this.GetType()}: Loaded gamemode {mApp?.mGameMode}:\"{TodStringFile.TodStringTranslate(mLevelStr ?? string.Empty)}\" ({(int)mApp?.mGameMode}:{mLevel})");
+                return true;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                error = exception.Message;
+                return false;
+            }
         }
 
         public void InitLevel()
@@ -1074,7 +1094,12 @@ namespace Lawn
                 seedPacket.mX = 0;
                 seedPacket.mPacketType = SeedType.None;
             }
-            if (mApp.IsSlotMachineLevel())
+            if (mApp.mGameMode == GameMode.ChallengeZombiquarium)
+            {
+                mSeedBank.mSeedPackets[0].SetPacketType(SeedType.ZombiquariumSnorkel, SeedType.None);
+                mSeedBank.mSeedPackets[1].SetPacketType(SeedType.ZombiquariumTrophy, SeedType.None);
+            }
+            else if (mApp.IsSlotMachineLevel())
             {
                 Debug.ASSERT(mSeedBank.mNumPackets == 3);
                 mSeedBank.mSeedPackets[0].SetPacketType(SeedType.Sunflower, SeedType.None);
@@ -1256,11 +1281,6 @@ namespace Lawn
             mLevelFadeCount = 1000;
             mApp.mLastLevelStats.Reset();
             mChallenge.StartLevel();
-            if (mApp.IsSurvivalMode() && mChallenge.mSurvivalStage > 0)
-            {
-                string savedGameName = LawnCommon.GetSavedGameName(mApp.mGameMode, (int)mApp.mPlayerInfo.mId);
-                mApp.EraseFile(savedGameName);
-            }
             if (mApp.IsSurvivalMode() && mChallenge.mSurvivalStage > 0)
             {
                 FreezeEffectsForCutscene(false);
@@ -1619,7 +1639,8 @@ namespace Lawn
             }
             if (mCurrentWave == mNumWaves - 1 && !mApp.IsContinuousChallenge())
             {
-                mRiseFromGraveCounter = 210;
+                // The PC final-wave reinforcement starts after 200 game updates.
+                mRiseFromGraveCounter = 200;
             }
             if (IsFlagWave(mCurrentWave))
             {
@@ -2036,7 +2057,9 @@ namespace Lawn
                 MouseDownWithTool(x, y, theClickCount, mCursorObject.mCursorType, false);
                 return;
             }
-            if (mApp.mGameMode == GameMode.ChallengeZombiquarium)
+            if (mApp.mGameMode == GameMode.ChallengeZombiquarium && theClickCount > 0 &&
+                mApp.mGameScene == GameScenes.Playing && !mPaused && theHitResult.mObjectType != GameObjectType.Seedpacket &&
+                !mMenuButton.IsMouseOver() && !HasLevelAwardDropped())
             {
                 mChallenge.ZombiquariumMouseDown(x, y);
             }
@@ -3634,21 +3657,58 @@ namespace Lawn
 
         public void TryToSaveGame()
         {
+            if (!TrySaveManually(out string error))
+                mApp.QueueBoardSaveError(error);
+        }
+
+        internal bool TrySaveManually(out string error)
+        {
+            error = null;
+            if (!NeedSaveGame() || mApp.BoardSaveChoicePending)
+                return true;
             ClearCursor();
-            string savedGameName = LawnCommon.GetSavedGameName(mApp.mGameMode, (int)mApp.mPlayerInfo.mId);
-            if (NeedSaveGame())
+            if (mBoardFadeOutCounter >= 0)
             {
-                Debug.Log(DebugType.Info, $"{this.GetType()}: Saving gamemode {mApp?.mGameMode}:\"{TodStringFile.TodStringTranslate(mLevelStr ?? string.Empty)}\" ({(int)mApp?.mGameMode}:{mLevel})");
-                if (mBoardFadeOutCounter >= 0)
-                {
-                    CompleteEndLevelSequenceForSaving();
-                    return;
-                }
-                Common.MkDir(GlobalStaticVars.GetDocumentsDir() + "userdata");
-                mApp.mMusic.GameMusicPause(true);
-                SaveGame(savedGameName);
-                if (!mApp.IsLastStandPoolEndless())
-                    SurvivalSaveScore();
+                CompleteEndLevelSequenceForSaving();
+                return true;
+            }
+            mApp.mMusic.GameMusicPause(true);
+            var store = mApp.CurrentBoardSaveStore();
+            if (!GlobalMembersSaveGame.TryWriteBoard(this, store, BoardSaveSource.Normal, out error))
+                return false;
+            Debug.Log(DebugType.Info, $"{GetType()}: Saved gamemode {mApp.mGameMode} ({(int)mApp.mGameMode}:{mLevel})");
+            if (mApp.IsLastStandPoolEndless())
+                mApp.RecordLastStandPoolBest(mChallenge.mSurvivalStage);
+            else
+            {
+                LeaderBoardComm.RecordResult(LeaderboardGameMode.Adventure, (int)mApp.mPlayerInfo.mZombiesKilled);
+                SurvivalSaveScore();
+            }
+            return true;
+        }
+
+        private readonly ActiveSnapshotClock snapshotClock = new();
+        private bool automaticErrorReported;
+
+        internal void UpdateAutomaticSnapshot()
+        {
+            // Count real game-host updates, not accelerated Board updates, and
+            // wait for a stable gameplay boundary without changing the cursor.
+            bool active = NeedSaveGame() && !mPaused && mApp.GetDialogCount() == 0
+                && mApp.mBoardResult == BoardResult.None && mApp.mCrazyDaveState == CrazyDaveState.Off
+                && mBoardFadeOutCounter < 0 && !mLevelComplete && mNextSurvivalStageCounter <= 0;
+            bool stable = mCursorObject?.mCursorType == CursorType.Normal && mApp.mWidgetManager.mDownButtons == 0;
+            if (!snapshotClock.Tick(active, stable))
+                return;
+            if (GlobalMembersSaveGame.TryWriteBoard(this, mApp.CurrentBoardSaveStore(), BoardSaveSource.Automatic, out string error))
+            {
+                automaticErrorReported = false;
+                Debug.Log(DebugType.Info, $"{GetType()}: Saved automatic snapshot for {mApp.mGameMode}");
+            }
+            else if (!automaticErrorReported)
+            {
+                automaticErrorReported = true;
+                mApp.QueueBoardSaveError("Automatic snapshot failed: " + error);
             }
         }
 
@@ -3785,7 +3845,7 @@ namespace Lawn
             {
                 return 3;
             }
-            int num = mApp.mPlayerInfo.mPurchases[21] + 6;
+            int num = 6 + Math.Clamp(mApp.mPlayerInfo.mPurchases[21], 0, GameConstants.SEEDBANK_MAX - 6);
             int seedsAvailable = mApp.GetSeedsAvailable();
             if (seedsAvailable < num)
             {
@@ -4896,10 +4956,30 @@ namespace Lawn
             {
                 num += (int)Constants.InvertAndScale(5f);
             }
+            else if (aNumPackets == 10)
+            {
+                // Keep the final packet fully inside even the 480x320 mobile layout.
+                num = Math.Min(num, (mApp.mHeight - num) / (aNumPackets - 1));
+            }
             return theIndex * num;
         }
 
         public void AddGraveStones(int theGridX, int theCount)
+        {
+            AddGraveStones(theGridX, theCount, null);
+        }
+
+        private void AddInitialEndlessGraveStones(int levelRandSeed)
+        {
+            var layoutRandom = new Challenge.Pc1051LevelRandom(levelRandSeed);
+            AddGraveStones(4, 1, layoutRandom);
+            AddGraveStones(5, 1, layoutRandom);
+            AddGraveStones(6, 2, layoutRandom);
+            AddGraveStones(7, 2, layoutRandom);
+            AddGraveStones(8, 3, layoutRandom);
+        }
+
+        private void AddGraveStones(int theGridX, int theCount, Challenge.Pc1051LevelRandom layoutRandom)
         {
             if (!doAddGraveStones)
             {
@@ -4909,7 +4989,7 @@ namespace Lawn
             int i = 0;
             while (i < theCount)
             {
-                int theGridY = RandomNumbers.NextNumber(Constants.MAX_GRIDSIZEY);
+                int theGridY = layoutRandom?.Next(Constants.MAX_GRIDSIZEY) ?? RandomNumbers.NextNumber(Constants.MAX_GRIDSIZEY);
                 if (CanAddGraveStoneAt(theGridX, theGridY))
                 {
                     AddAGraveStone(theGridX, theGridY);
@@ -6861,7 +6941,11 @@ namespace Lawn
                 }
             }
             int levelRandSeed = GetLevelRandSeed();
-            RandomNumbers.Seed(levelRandSeed);
+            // The PC starts a local layout stream here, not a new gameplay stream.
+            if (!mApp.IsSurvivalEndless(mApp.mGameMode))
+            {
+                RandomNumbers.Seed(levelRandSeed);
+            }
             if (StageHasGraveStones())
             {
                 if (mApp.mGameMode == GameMode.ChallengeGraveDanger)
@@ -6882,6 +6966,10 @@ namespace Lawn
                         AddGraveStones(6, 1);
                         AddGraveStones(7, 1);
                         AddGraveStones(8, 2);
+                    }
+                    else if (mApp.mGameMode == GameMode.SurvivalEndlessStage2)
+                    {
+                        AddInitialEndlessGraveStones(levelRandSeed);
                     }
                     else if (!mApp.IsAdventureMode() && !mApp.IsQuickPlayMode())
                     {
@@ -9366,7 +9454,8 @@ namespace Lawn
                 if (mBackground == BackgroundType.Zombiquarium)
                 {
                     mApp.DelayLoadZenGardenBackground("DelayLoad_Zombiquarium");
-                    mApp.DelayLoadZenGardenBackground("DelayLoad_GreenHouseOverlay");
+                    if (mApp.mGameMode == GameMode.ChallengeZenGarden)
+                        mApp.DelayLoadZenGardenBackground("DelayLoad_GreenHouseOverlay");
                     return;
                 }
                 if (mBackground == BackgroundType.MushroomGarden)
@@ -9969,7 +10058,6 @@ namespace Lawn
 
         public bool SaveToFile(Sexy.Buffer b)
         {
-            LeaderBoardComm.RecordResult(LeaderboardGameMode.Adventure, (int)mApp.mPlayerInfo.mZombiesKilled);
             try
             {
                 // Do not alter existing slots. The new slot has an unmistakable mode tag, so
@@ -10097,7 +10185,7 @@ namespace Lawn
                 }
                 b.WriteLong(mScoreNextMowerCounter);
                 b.WriteBoolean(mShowShovel);
-                mSeedBank.SaveToFile(b);
+                if (!mSeedBank.SaveToFile(b)) throw new System.IO.InvalidDataException("Cannot serialize seed bank.");
                 b.WriteLong(mSodPosition);
                 b.WriteLong(mSpecialGraveStoneX);
                 b.WriteLong(mSpecialGraveStoneY);
@@ -10131,6 +10219,7 @@ namespace Lawn
                         b.WriteLong((int)mZombiesInWave[num4, num5]);
                     }
                 }
+                if (!mSeedBank.WriteBoardExtension(b)) throw new System.IO.InvalidDataException("Cannot serialize tenth seed packet.");
                 b.WriteLong(SAVE_CHECK_NUMBER);
             }
             catch (Exception ex)

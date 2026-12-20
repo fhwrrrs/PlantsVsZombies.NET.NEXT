@@ -405,6 +405,7 @@ namespace Sexy
             else
             {
                 theRes.mPath = mDefaultPath + text;
+                if (OperatingSystem.IsLinux()) theRes.mPath = theRes.mPath.Replace('\\', '/');
             }
             Dictionary<string, string>.Enumerator enumerator = theElement.mAttributes.GetEnumerator();
             string text2 = mDefaultIdPrefix;
@@ -1337,22 +1338,24 @@ namespace Sexy
             }
             
             if (!premultiply)
-            {
                 return texture2D;
+#if ANDROID_VULKAN_BRIDGE
+            return AndroidVulkanBridge.PrepareAlpha(texture2D,
+                GlobalStaticVars.g.GraphicsDevice, imageLoadSpritebatch);
+#elif DESKTOP_VULKAN
+            return DesktopVulkanTextures.Prepare(texture2D, GlobalStaticVars.g.GraphicsDevice);
+#else
+            if (System.Threading.Thread.CurrentThread.IsBackground
+                || System.Threading.Thread.CurrentThread.IsThreadPoolThread)
+            {
+                GlobalStaticVars.gLawnApp.mTexturesToBePremultiplied.Push(texture2D);
             }
             else
             {
-                if (System.Threading.Thread.CurrentThread.IsBackground
-                    || System.Threading.Thread.CurrentThread.IsThreadPoolThread)
-                {
-                    GlobalStaticVars.gLawnApp.mTexturesToBePremultiplied.Push(texture2D);
-                }
-                else 
-                { 
-                    texture2D = PremultiplyTexture(texture2D, false); 
-                }
-                return texture2D;
+                texture2D = PremultiplyTexture(texture2D, false);
             }
+            return texture2D;
+#endif
         }
 
         internal Texture2D PremultiplyTexture(/*SurfaceFormat lowMemorySurfaceFormat, */Texture2D texture2D, bool doRefTexture)
@@ -1513,7 +1516,7 @@ namespace Sexy
             if (fontRes.mTrueType)
             {
                 StashFont ttfont = new StashFont();
-#if ANDROID
+#if ANDROID && !ANDROID_VULKAN_BRIDGE
                 using (var st = GlobalStaticVars.gPvZActivity.Assets.Open(fontRes.mPath))
                 {
                     ttfont.mSystem.AddFont(st);

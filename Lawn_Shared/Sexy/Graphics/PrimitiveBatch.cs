@@ -21,6 +21,9 @@ namespace Sexy
 
         public void SetupMatrices()
         {
+#if ANDROID_VULKAN_BRIDGE
+            SetupMatrices(AndroidSceneViewport.Width, AndroidSceneViewport.Height);
+#else
             ScreenScales s = GlobalStaticVars.gSexyAppBase.mScreenScales;
             float offsetX1 = (s.mTransX
                 * (float)Constants.BackBufferSize.X / device.PresentationParameters.BackBufferHeight);
@@ -36,11 +39,16 @@ namespace Sexy
                 0f - offsetY1, 0f, 1f);
             screenWidth = device.PresentationParameters.BackBufferWidth;
             screenHeight = device.PresentationParameters.BackBufferHeight;
+#endif
         }
 
         public void SetupMatrices(int width, int height)
         {
+#if ANDROID_VULKAN_BRIDGE
+            basicEffect.View = AndroidSceneViewport.PrimitiveProjection(width, height);
+#else
             basicEffect.View = Matrix.CreateOrthographicOffCenter(0f, width, height, 0f, 0f, 1f);
+#endif
             screenWidth = width;
             screenHeight = height;
         }
@@ -181,7 +189,11 @@ namespace Sexy
 
         public void Begin(PrimitiveType primitiveType, int offsetX, int offsetY, Matrix? transform, Image texture, SamplerState st)
         {
+#if ANDROID_VULKAN_BRIDGE
+            device.RasterizerState = Graphics.AndroidRasterizer(device, rasterizerState);
+#else
             GlobalStaticVars.g.GraphicsDevice.RasterizerState = rasterizerState;
+#endif
             if (hasBegun)
             {
                 throw new InvalidOperationException("End must be called before Begin can be called again.");

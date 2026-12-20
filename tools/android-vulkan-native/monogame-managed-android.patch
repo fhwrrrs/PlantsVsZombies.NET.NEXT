@@ -1,0 +1,223 @@
+--- a/MonoGame.Framework/Platform/Native/GamePlatform.Native.cs
++++ b/MonoGame.Framework/Platform/Native/GamePlatform.Native.cs
+@@ -111,6 +111,11 @@
+ 
+                 case EventType.WindowLostFocus:
+                     IsActive = false;
++                    if (GraphicsDevice.AndroidWsiEnabled)
++                    {
++                        _window.MouseState.LeftButton=ButtonState.Released;
++                        _window.TouchPanelState.ReleaseAllTouches();
++                    }
+                     break;
+ 
+                 case EventType.WindowResized:
+@@ -329,12 +334,18 @@
+ 
+     public override unsafe bool BeforeUpdate(GameTime gameTime)
+     {
+-        return MGP.Platform_BeforeUpdate(Handle) == 0 ? false : true;
++        if (MGP.Platform_BeforeUpdate(Handle) == 0)
++            return false;
++        return !GraphicsDevice.AndroidWsiEnabled || Game.GraphicsDevice == null ||
++               Game.GraphicsDevice.BeforeAndroidFrame();
+     }
+ 
+     public override unsafe bool BeforeDraw(GameTime gameTime)
+     {
+-        return MGP.Platform_BeforeDraw(Handle) == 0 ? false : true;
++        if (MGP.Platform_BeforeDraw(Handle) == 0)
++            return false;
++        return !GraphicsDevice.AndroidWsiEnabled || Game.GraphicsDevice == null ||
++               Game.GraphicsDevice.BeforeAndroidFrame();
+     }
+ 
+     public override unsafe void EnterFullScreen()
+--- a/MonoGame.Framework/Platform/Native/GraphicsDevice.Native.cs
++++ b/MonoGame.Framework/Platform/Native/GraphicsDevice.Native.cs
+@@ -88,11 +88,52 @@
+     {
+         // Creates the device, but no swap chain yet.
+         Handle = MGG.GraphicsDevice_Create(NativeGamePlatform.GraphicsSystem, Adapter.Handle);
++        if (Handle == null)
++            throw new NoSuitableGraphicsDeviceException("VULKAN_DEVICE_CREATION_FAILED");
+ 
+         RefreshCapabilities();
+         UseHalfPixelOffset = false;
+     }
+ 
++    internal static bool AndroidWsiEnabled => AppContext.TryGetSwitch("Pvz.AndroidVulkan.Wsi", out var enabled) && enabled;
++
++    private unsafe void UpdateAndroidInputDimensions()
++    {
++        MGG.AndroidWindowSize(Handle, out int width, out int height);
++        if (width > 0 && height > 0)
++            NativeGameWindow.Instance?.SyncAndroidClientSize(width, height);
++    }
++
++    private unsafe void UpdateAndroidBackBufferDimensions()
++    {
++        if (MGG.AndroidBackBufferSize(Handle, out var width, out var height) == 0)
++            return;
++        PresentationParameters.BackBufferWidth = width;
++        PresentationParameters.BackBufferHeight = height;
++        _viewport = new Viewport(0, 0, width, height, 0f, 1f);
++        _scissorRectangle = new Rectangle(0, 0, width, height);
++        _scissorRectangleDirty = true;
++    }
++
++    internal unsafe bool BeforeAndroidFrame()
++    {
++        var status = MGG.AndroidPollFrame(Handle);
++        if (status == 3)
++            throw new NoSuitableGraphicsDeviceException("VULKAN_DEVICE_OR_WSI_FATAL");
++        if (status == 2)
++        {
++            // Any old managed frame belongs to the retired native swapchain.
++            _currentFrame = -1;
++            UpdateAndroidBackBufferDimensions();
++            UpdateAndroidInputDimensions();
++            // A recreated chain can still report a temporary acquire timeout.
++            return MGG.GraphicsDevice_BeginFrame(Handle) >= 0;
++        }
++        if (status == 0)
++            _currentFrame = -1;
++        return status == 1;
++    }
++
+     private unsafe void PlatformInitialize()
+     {
+         // Swapchain creation needs a sample count up front, so normalize the
+@@ -100,7 +141,7 @@
+         // sample count after caps are updated.
+         int requestedMultiSampleCount = NormalizeMultiSampleCount(PresentationParameters.MultiSampleCount, MaxMultiSampleCount);
+ 
+-        MGG.GraphicsDevice_ResizeSwapchain(
++        if (MGG.GraphicsDevice_ResizeSwapchain(
+                 Handle,
+                 PresentationParameters.DeviceWindowHandle,
+                 PresentationParameters.BackBufferWidth,
+@@ -108,7 +149,14 @@
+                 PresentationParameters.BackBufferFormat,
+                 PresentationParameters.DepthStencilFormat,
+                 requestedMultiSampleCount,
+-                PresentationParameters.PresentationInterval.GetSyncInterval());
++                PresentationParameters.PresentationInterval.GetSyncInterval()) == 0)
++            throw new NoSuitableGraphicsDeviceException("VULKAN_SWAPCHAIN_CREATION_FAILED");
++
++        if (AndroidWsiEnabled)
++        {
++            UpdateAndroidBackBufferDimensions();
++            UpdateAndroidInputDimensions();
++        }
+ 
+         RefreshCapabilities();
+         UpdateBackBufferMultiSampleCount(requestedMultiSampleCount);
+@@ -146,7 +194,7 @@
+         }
+ 
+         // Now resize the back buffer.
+-        MGG.GraphicsDevice_ResizeSwapchain(
++        if (MGG.GraphicsDevice_ResizeSwapchain(
+             Handle,
+             PresentationParameters.DeviceWindowHandle,
+             PresentationParameters.BackBufferWidth,
+@@ -154,7 +202,14 @@
+             PresentationParameters.BackBufferFormat,
+             PresentationParameters.DepthStencilFormat,
+             requestedMultiSampleCount,
+-            PresentationParameters.PresentationInterval.GetSyncInterval());
++            PresentationParameters.PresentationInterval.GetSyncInterval()) == 0)
++            throw new NoSuitableGraphicsDeviceException("VULKAN_SWAPCHAIN_CREATION_FAILED");
++
++        if (AndroidWsiEnabled)
++        {
++            UpdateAndroidBackBufferDimensions();
++            UpdateAndroidInputDimensions();
++        }
+ 
+         if (PlatformInfo.GraphicsBackend == GraphicsBackend.OpenGL)
+         {
+@@ -213,6 +268,8 @@
+ 
+         // Start the command buffer now.
+         _currentFrame = MGG.GraphicsDevice_BeginFrame(Handle);
++        if (_currentFrame < 0)
++            throw new NoSuitableGraphicsDeviceException("VULKAN_FRAME_UNAVAILABLE");
+ 
+         // We must reapply all the state on a new command buffer.
+         _scissorRectangleDirty = true;
+--- a/MonoGame.Framework/Platform/Native/GameWindow.Native.cs
++++ b/MonoGame.Framework/Platform/Native/GameWindow.Native.cs
+@@ -398,6 +398,9 @@
+         if (_width == pp.BackBufferWidth && _height == pp.BackBufferHeight)
+             return;
+ 
++        if (GraphicsDevice.AndroidWsiEnabled)
++            return;
++
+         _width = pp.BackBufferWidth;
+         _height = pp.BackBufferHeight;
+ 
+@@ -405,8 +408,27 @@
+             MGP.Window_SetClientSize(_handle, pp.BackBufferWidth, pp.BackBufferHeight);
+     }
+ 
++    internal void SyncAndroidClientSize(int width, int height)
++    {
++        _width = width;
++        _height = height;
++    }
++
+     public unsafe void ClientResize(int width, int height)
+     {
++        if (GraphicsDevice.AndroidWsiEnabled)
++        {
++            // These are SDL window/input units. The Vulkan extent is updated from the
++            // actual swapchain before drawing; never write these values into the backbuffer.
++            if (width > 0 && height > 0 && (_width != width || _height != height))
++            {
++                _width = width;
++                _height = height;
++                OnClientSizeChanged();
++            }
++            return;
++        }
++
+         if (_width == width && _height == height)
+             return;
+ 
+--- a/MonoGame.Framework/Platform/Native/TitleContainer.Native.cs
++++ b/MonoGame.Framework/Platform/Native/TitleContainer.Native.cs
+@@ -14,6 +14,13 @@
+ 
+     static partial void PlatformInit()
+     {
++        if (AppContext.TryGetSwitch("Pvz.AndroidVulkan.Wsi", out var android) && android &&
++            AppContext.GetData("Pvz.AndroidVulkan.ContentRoot") is string root && Path.IsPathRooted(root) &&
++            Directory.Exists(root))
++        {
++            Location = root;
++            return;
++        }
+         if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+         {
+             Location = Path.Combine(AppContext.BaseDirectory, "..", "Resources");
+--- a/MonoGame.Framework/Platform/Native/Graphics.Interop.cs
++++ b/MonoGame.Framework/Platform/Native/Graphics.Interop.cs
+@@ -232,6 +232,15 @@
+     [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_GetBackBufferMultiSampleCount", ExactSpelling = true)]
+     public static extern int GraphicsDevice_GetBackBufferMultiSampleCount(MGG_GraphicsDevice* device);
+ 
++    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_AndroidBackBufferSize", ExactSpelling = true)]
++    internal static extern byte AndroidBackBufferSize(MGG_GraphicsDevice* device, out int width, out int height);
++
++    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_AndroidWindowSize", ExactSpelling = true)]
++    internal static extern void AndroidWindowSize(MGG_GraphicsDevice* device, out int width, out int height);
++
++    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_AndroidPollFrame", ExactSpelling = true)]
++    internal static extern byte AndroidPollFrame(MGG_GraphicsDevice* device);
++
+     [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_ResizeSwapchain", ExactSpelling = true)]
+     public static extern byte GraphicsDevice_ResizeSwapchain(
+         MGG_GraphicsDevice* device,

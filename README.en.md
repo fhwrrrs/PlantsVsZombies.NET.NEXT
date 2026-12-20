@@ -24,6 +24,11 @@ The whole project comprises of three parts, which are *Lawn*, *Sexy*, and *Sexy.
 4.	Choose a startup project (the version you have chosen) and compile the main program;
 4.	Enjoy!
 
+#### Linux and save tools
+
+- [Native Linux x86-64 PCGL build](tools/linux-pcgl/README.zh-CN.md)
+- [Classic PC ↔ PvZ.NET player profile converter](tools/pvz-save-converter/README.zh-CN.md) (no in-progress board snapshots)
+
 #### Notice
 
 1.  This is an early yet unstable version of the project, things may have broken. If so, please report them as issues, which is very important for me. Thanks to all guys who contribute codes and report bugs to this project!
@@ -41,4 +46,8 @@ There are two ways to mod the game, each has its own pros and cons:
 
 - Ported by: MnJS (aka. 2508)
 - QQ Group: 884792079
-- Discord Link: [discord.gg/uXz6g6Adnm](https://discord.gg/uXz6g6Adnm) 
+- Discord Link: [discord.gg/uXz6g6Adnm](https://discord.gg/uXz6g6Adnm)
+
+### Optional Vulkan backends
+
+The original OpenGL and Direct3D projects remain the default. [Windows / Linux desktop Vulkan](Lawn_PCVK/README.md) and [Android ARM64 Vulkan](Lawn_AndroidVK.Host/README.md) are separate build targets. They do not include game Content. Android Vulkan uses a separate application ID and save directory.

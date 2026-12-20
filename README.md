@@ -24,6 +24,11 @@ C#写就的植物大战僵尸手机版，现移植至PC端并作为开源项目�
 4.	编译主程序;
 5.	开始调试或运行。
 
+#### Linux 与存档工具
+
+- [Linux x86-64 原生 PCGL 构建](tools/linux-pcgl/README.zh-CN.md)
+- [原版 PC 与 PvZ.NET 玩家档转换器](tools/pvz-save-converter/README.zh-CN.md)（不转换局内快照）
+
 #### 注意事项
 
 1.  这是一个早期版本，有许多不稳定的地方，还请劳烦多多在issue中汇报问题
@@ -40,4 +45,8 @@ C#写就的植物大战僵尸手机版，现移植至PC端并作为开源项目�
 
 - 移植作者：2508大帝
 - 项目交流群：884792079
-- Discord Link：[discord.gg/uXz6g6Adnm](https://discord.gg/uXz6g6Adnm) 
+- Discord Link：[discord.gg/uXz6g6Adnm](https://discord.gg/uXz6g6Adnm)
+
+### 可选 Vulkan 后端
+
+OpenGL 和 Direct3D 的原入口与默认构建不变。另有 [Windows / Linux 桌面 Vulkan](Lawn_PCVK/README.md) 和 [Android ARM64 Vulkan](Lawn_AndroidVK.Host/README.md) 两个独立构建目标。它们不附带游戏资源；Android Vulkan 的应用 ID 和存档目录独立，不会替换现有 Android 版。

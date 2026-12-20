@@ -448,9 +448,9 @@ namespace Lawn
                 mApp.DoBackToMain();
             }
             int num = theId - 200;
-            if (num >= 0 && num < GameConstants.NUM_CHALLENGE_MODES)
+            if (num >= 0 && num < gChallengeDefs.Length)
             {
-                GameMode theGameMode = num + GameMode.ChallengeStart;
+                GameMode theGameMode = gChallengeDefs[num].mChallengeMode;
                 mApp.KillChallengeScreen();
                 mApp.PreNewGame(theGameMode, true);
             }
@@ -505,6 +505,9 @@ namespace Lawn
         private const int NUM_TROPHIES_CHALLENGE = 20;
 
         private const int NUM_TROPHIES_PUZZLE = 18;
+
+        internal static readonly ChallengeDefinition AquariumDefinition =
+            new(GameMode.ChallengeZombiquarium, 7, ChallengePage.Challenge, 1, 2, "[ZOMBIQUARIUM]");
 
         public static ChallengeDefinition[] gChallengeDefs = new ChallengeDefinition[]
         {
@@ -578,7 +581,8 @@ namespace Lawn
             new ChallengeDefinition(GameMode.PuzzleIZombie9, 11, ChallengePage.Puzzle, 3, 3, "[I_ZOMBIE_9]"),
             new ChallengeDefinition(GameMode.PuzzleIZombieEndless, 11, ChallengePage.Puzzle, 3, 4, "[I_ZOMBIE_ENDLESS]"),
             new ChallengeDefinition(GameMode.Upsell, 10, ChallengePage.Limbo, 3, 4, "Upsell"),
-            new ChallengeDefinition(GameMode.Intro, 10, ChallengePage.Limbo, 2, 3, "Intro")
+            new ChallengeDefinition(GameMode.Intro, 10, ChallengePage.Limbo, 2, 3, "Intro"),
+            AquariumDefinition
         };
 
         public DialogButton mBackButton;

@@ -7,22 +7,50 @@ namespace LAWN
 {
     class PlantsVsZombies
     {
-        static void Main()
+        static int Main()
         {
             var args = ParseCommandLineArguments();
+            string workingDirectory = Directory.GetCurrentDirectory();
 
+#if DESKTOP_VULKAN
+            var resources = Path.Combine(AppContext.BaseDirectory, "Content", "resources.xml");
+            if (!File.Exists(resources))
+            {
+                Console.Error.WriteLine("Desktop Vulkan requires a matching GL Content directory beside Lawn (Content/resources.xml).");
+                return 2;
+            }
+            using Main game = new Main();
+#else
             Main game = new Main();
+#endif
 
             Lawn.LawnGameConfig config = game.SyncGameConfigFromJson(null, Path.Join(AppDomain.CurrentDomain.BaseDirectory, "config.json"), false);
             if (config.mCustomConfigPath is not null)
             {
-                config = config + (game.SyncGameConfigFromJson(null, Environment.ExpandEnvironmentVariables(config.mCustomConfigPath), false)
-                - new Lawn.LawnGameConfig() { mCustomConfigPath = "" });
+                game.mResolvedCustomConfigPath = Path.GetFullPath(
+                    Environment.ExpandEnvironmentVariables(config.mCustomConfigPath), workingDirectory);
+                config = config + (game.SyncGameConfigFromJson(null, game.mResolvedCustomConfigPath, false)
+                    - new Lawn.LawnGameConfig() { mCustomConfigPath = "" });
             }
             game.Window.Title = String.Format
             ("PlantsVsZombies.Net v{0}", Lawn.LawnApp.AppVersionNumber);
+#if DESKTOP_VULKAN
+            game.Window.Title += " (Vulkan)";
+#endif
             game.mGameConfig = config;
+            string cliStorage = (string)args[(int)CommandLineArgumentType.Storage];
+            game.mStorageOverrideFromCommandLine = cliStorage != null;
+            try
+            {
+                game.mResolvedStoragePath = Lawn.DesktopStoragePath.Prepare(cliStorage ?? config.mStoragePath, workingDirectory);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                Console.Error.WriteLine("Cannot use the requested save directory: " + e.Message);
+                return 2;
+            }
             game.Run();
+            return 0;
         }
 
         static object[] ParseCommandLineArguments()
@@ -31,7 +59,7 @@ namespace LAWN
             var args = new object[(int)CommandLineArgumentType.NumArgs];
             foreach (string argstr in argstrs)
             {
-                string[] arg = argstr.Split('=');
+                string[] arg = argstr.Split('=', 2);
                 if (arg.Length != 2) PrintHelpAndExit();
                 switch (arg[0])
                 {
@@ -52,7 +80,7 @@ namespace LAWN
             static void PrintHelpAndExit()
             {
                 Console.WriteLine($"Usage: {AppDomain.CurrentDomain.FriendlyName} [-storage=<path>] [-ironpyport=<port>]");
-                Console.WriteLine("  -storage: Path to the storage directory. Defaults to the current directory.");
+                Console.WriteLine("  -storage: Save root (relative to the launch directory). Overrides JSON for this run; default is the program directory.");
                 Console.WriteLine("  -ironpyport: Port to use for the IronPython interactive console. Defaults to 8080.");
                 Environment.Exit(0);
             }

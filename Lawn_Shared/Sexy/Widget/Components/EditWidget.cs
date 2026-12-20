@@ -765,7 +765,16 @@ namespace Sexy
         {
             base.LostFocus();
             mShowingCursor = false;
+#if ANDROID_VULKAN_BRIDGE
+            if (ReferenceEquals(mWidgetManager.mIMEHotWidget,this))
+            {
+                mWidgetManager.mIMEHandler?.StopTextComposition();
+                mIMEEnabled=false;
+                mWidgetManager.mIMEHotWidget=null;
+            }
+#else
             mWidgetManager.mIMEHotWidget = null;
+#endif
             MarkDirty();
         }
 

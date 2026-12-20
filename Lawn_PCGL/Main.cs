@@ -12,6 +12,10 @@ using System.Threading;
 using System.Text.Json;
 using System.IO;
 using System.Collections.Generic;
+#if ANDROID_VULKAN_BRIDGE
+using Pvz.Astra.AndroidVk;
+using Sexy.TodLib;
+#endif
 
 namespace Sexy
 {
@@ -44,6 +48,10 @@ namespace Sexy
 
         public void OnResize(object sender, EventArgs e)
         {
+#if ANDROID_VULKAN_BRIDGE
+            AndroidSyncBoard();
+            return;
+#else
             int DefaultW = Constants.BackBufferSize.Y;
             int DefaultH = Constants.BackBufferSize.X;
             Rectangle bounds = Window.ClientBounds;
@@ -54,12 +62,17 @@ namespace Sexy
             }
             if (!Main.graphics.GraphicsDeviceManager.IsFullScreen && (!mGameConfig.mFullscreen! ?? true))
                 mGameConfig.mScreenSize = new TPoint(bounds.Width, bounds.Height);
+#endif
         }
 
         public Rectangle? _formerClientBounds = null;
 
         public void ToggleFullscreen()
         {
+#if ANDROID_VULKAN_BRIDGE
+            // Android owns window mode, not desktop alt-enter. Keep actual native extent.
+            return;
+#else
             if (!Main.graphics.GraphicsDeviceManager.IsFullScreen)
             {
                 mGameConfig.mScreenSize = new TPoint(GlobalStaticVars.gSexyAppBase.mScreenScales.mWidth, GlobalStaticVars.gSexyAppBase.mScreenScales.mHeight);
@@ -87,6 +100,7 @@ namespace Sexy
                  _formerClientBounds?.Y ?? GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Height / 2 - wh / 2);
             }
             SexyAppBase.XnaGame.mGameConfig.mFullscreen = Main.graphics.GraphicsDeviceManager.IsFullScreen;
+#endif
         }
 
 
@@ -133,6 +147,11 @@ namespace Sexy
 
         private void mGraphicsDeviceManager_PreparingDeviceSettings(object sender, PreparingDeviceSettingsEventArgs e)
         {
+#if ANDROID_VULKAN_BRIDGE
+            // Switching to a reanimation/filter target and then back mid-frame
+            // must not erase the earlier layers; Draw explicitly clears once.
+            e.GraphicsDeviceInformation.PresentationParameters.RenderTargetUsage = RenderTargetUsage.PreserveContents;
+#endif
         }
 
         private void graphics_DeviceReset(object sender, EventArgs e)
@@ -146,12 +165,15 @@ namespace Sexy
 
         private void Main_Exiting(object sender, ExitingEventArgs e)
         {
-            GlobalStaticVars.gSexyAppBase.AppExit();
+#if DESKTOP_VULKAN
+            DesktopVulkanTextures.Shutdown();
+#endif
+            GlobalStaticVars.gSexyAppBase?.AppExit();
         }
 
         internal string FetchApplicationStoragePath()
         {
-            return applicationStoragePath ?? AppContext.BaseDirectory;
+            return applicationStoragePath;
         }
 
 #if LAWNMOD
@@ -167,26 +189,14 @@ namespace Sexy
 
         protected override void Initialize()
         {
-            if (mGameConfig.mStoragePath is not null)
-            {
-                string path = Environment.ExpandEnvironmentVariables(mGameConfig.mStoragePath!);
-                bool flag = true;
-                if (!Directory.Exists(path))
-                {
-                    try
-                    {
-                        Directory.CreateDirectory(path);
-                        flag = true;
-                    }
-                    catch (Exception)
-                    {
-                        mGameConfig.mStoragePath = null;
-                        flag = false;
-                    }
-                }
-                if (flag)
-                    Directory.SetCurrentDirectory(path);
-            }
+#if !ANDROID_VULKAN_BRIDGE && !DESKTOP_VULKAN
+            DesktopGlVorbisCompatibility.Install();
+#endif
+            // Raw Content resources are relative to the installation, not the storage override.
+            mResolvedStoragePath ??= DesktopStoragePath.Prepare(mGameConfig.mStoragePath, Directory.GetCurrentDirectory());
+#if !ANDROID_VULKAN_BRIDGE
+            Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+#endif
             base.Window.OrientationChanged += new EventHandler<EventArgs>(Window_OrientationChanged);
             Main.GamerServicesComp = new GamerServicesComponent(this);
             base.Components.Add(Main.GamerServicesComp);
@@ -195,7 +205,9 @@ namespace Sexy
             LawnMod.IronPyInteractive.PyHub.CustRoot = AppDomain.CurrentDomain.BaseDirectory;
             if (mGameConfig.mIronpythonEnabled! ?? true == true)
             {
-                LawnMod.IronPyInteractive.Serve();
+                // The Linux port supports local mods without opening a network script console.
+                if (OperatingSystem.IsLinux()) LawnMod.IronPyInteractive.PyHub.Initialize();
+                else LawnMod.IronPyInteractive.Serve();
             }
             else 
             {
@@ -204,6 +216,9 @@ namespace Sexy
 #endif
             base.Initialize();
             // Window initialization
+#if ANDROID_VULKAN_BRIDGE
+            AndroidSyncBoard();
+#else
             var screenSize = mGameConfig.mScreenSize!;
             int ww = screenSize?.x ?? Constants.BackBufferSize.Y;
             int wh = screenSize?.y ?? Constants.BackBufferSize.X;
@@ -217,29 +232,52 @@ namespace Sexy
             Main.graphics.PreferredBackBufferWidth = ww;
             Main.graphics.PreferredBackBufferHeight = wh;
             GraphicsState.mGraphicsDeviceManager.ApplyChanges();
+#endif
             //
             // IME Support
+#if DESKTOP_VULKAN
+            GlobalStaticVars.gSexyAppBase.mWidgetManager.mIMEHandler = new MonoGame.IMEHelper.NativeWindowIMEHandler(this);
+#else
             GlobalStaticVars.gSexyAppBase.mWidgetManager.mIMEHandler = new MonoGame.IMEHelper.SdlIMEHandler(this);
+#endif
+#if ANDROID_VULKAN_BRIDGE
+            Window.KeyDown += (_,e)=>_androidIme.Down(AndroidEditFocus(),e.Key);
+            Window.KeyUp += (_,e)=>_androidIme.Up(AndroidEditFocus(),e.Key);
+            GlobalStaticVars.gSexyAppBase.mWidgetManager.mIMEHandler.TextInput += (_,e)=>
+                _androidIme.Text(AndroidEditFocus(),e.Character);
+#else
             GlobalStaticVars.gSexyAppBase.mWidgetManager.mIMEHandler.TextInput += (s, e) =>
             {
+#if !DESKTOP_VULKAN
                 Debug.OutputDebug<string>(String.Format("input:{0}", e.Character));
+#endif
                 GlobalStaticVars.gSexyAppBase.mWidgetManager.KeyChar(new SexyChar(e.Character));
             };
+#endif
 
         }
 
-        protected override void OnExiting(object sender, ExitingEventArgs args) 
+        protected override void OnExiting(object sender, ExitingEventArgs args)
         {
+            if (GlobalStaticVars.gLawnApp is LawnApp app && !app.PrepareBoardSaveForWindowExit())
+            {
+                args.Cancel = true;
+                return;
+            }
 #if LAWNMOD
             LawnMod.IronPyInteractive.Stop();
 #endif
             SaveGameConfiguration();
+            base.OnExiting(sender, args);
         }
 
         private void SaveGameConfiguration()
         {
+            if (mStorageOverrideFromCommandLine)
+                return; // Isolated CLI runs must not persist a profile/path to the normal config.
             if (mGameConfig.mCustomConfigPath is not null)
-                SyncGameConfigFromJson(mGameConfig - new LawnGameConfig() { mCustomConfigPath = "" }, Environment.ExpandEnvironmentVariables(mGameConfig.mCustomConfigPath), true);
+                SyncGameConfigFromJson(mGameConfig - new LawnGameConfig() { mCustomConfigPath = "" },
+                    mResolvedCustomConfigPath ?? Environment.ExpandEnvironmentVariables(mGameConfig.mCustomConfigPath), true);
             else
                 SyncGameConfigFromJson(mGameConfig, Path.Join(AppDomain.CurrentDomain.BaseDirectory, "config.json"), true);
         }
@@ -333,8 +371,19 @@ namespace Sexy
             }
         }
 
+#if ANDROID_VULKAN_BRIDGE
+        protected override void EndDraw()
+        {
+            base.EndDraw();
+            AndroidVulkanBridge.AfterPresent();
+        }
+#endif
+
         protected override void LoadContent()
         {
+#if DESKTOP_VULKAN
+            DesktopVulkanTextures.Initialize();
+#endif
             GraphicsState.Init();
             SetupForResolution();
             GlobalStaticVars.initialize(this);
@@ -344,6 +393,9 @@ namespace Sexy
 
         protected override void UnloadContent()
         {
+#if DESKTOP_VULKAN
+            DesktopVulkanTextures.Shutdown();
+#endif
             GlobalStaticVars.mGlobalContent.cleanUp();
         }
 
@@ -363,6 +415,12 @@ namespace Sexy
 
         protected override void Update(GameTime gameTime)
         {
+#if ANDROID_VULKAN_BRIDGE
+            AndroidVulkanBridge.DrainReadyGraphics();
+#elif DESKTOP_VULKAN
+            // Loading workers may publish images before the first active focus event.
+            DesktopVulkanTextures.Drain();
+#endif
             if (!base.IsActive)
             {
                 return;
@@ -371,7 +429,16 @@ namespace Sexy
             {
                 base.Exit();
             }
+#if ANDROID_VULKAN_BRIDGE
+            var wm=GlobalStaticVars.gSexyAppBase.mWidgetManager;
+            _androidIme.Drain(AndroidEditFocus,c=>wm.KeyChar(new SexyChar(c)),
+                k=>wm.KeyDown((KeyCode)k),k=>wm.KeyUp((KeyCode)k),
+                k=>{int i=(int)k;if(i>=0&&i<wm.mKeyDown.Length)wm.mKeyDown[i]=false;});
+#endif
             HandleInput(gameTime);
+#if ANDROID_VULKAN_BRIDGE
+            _androidIme.EndPoll();
+#endif
             GlobalStaticVars.gSexyAppBase.UpdateApp();
             if (!Main.trialModeChecked)
             {
@@ -456,6 +523,9 @@ namespace Sexy
 
         protected override void Draw(GameTime gameTime)
         {
+#if ANDROID_VULKAN_BRIDGE
+            AndroidSyncBoard();
+#endif
             if (Main.newOrientation)
             {
                 Main.SetupOrientationMatrix(Main.orientationUsed);
@@ -463,10 +533,64 @@ namespace Sexy
             lock (ResourceManager.DrawLocker)
             {
                 base.GraphicsDevice.Clear(Color.Black);
+#if ANDROID_VULKAN_BRIDGE
+                // Clear covers the full swapchain; the scene only owns its safe rectangle.
+                AndroidVulkanBridge.BindScene(base.GraphicsDevice);
+                if (AndroidVulkanBridge.Scene.CanDraw)
+                    GlobalStaticVars.gSexyAppBase.DrawGame(gameTime);
+#else
                 GlobalStaticVars.gSexyAppBase.DrawGame(gameTime);
+#endif
                 base.Draw(gameTime);
             }
         }
+
+#if ANDROID_VULKAN_BRIDGE
+        private bool _androidCaptured;
+        private readonly AndroidImeDispatch<EditWidget,Keys> _androidIme =
+            new(k => k is Keys.Back or Keys.Delete or Keys.Enter or Keys.Left or Keys.Right or Keys.Home or Keys.End);
+        private EditWidget AndroidEditFocus()
+        {
+            var wm=GlobalStaticVars.gSexyAppBase?.mWidgetManager;
+            return wm!=null && ReferenceEquals(wm.mFocusWidget,wm.mIMEHotWidget) ? wm.mIMEHotWidget as EditWidget : null;
+        }
+        private void AndroidSyncBoard(){
+            if(GraphicsDevice==null||GlobalStaticVars.gSexyAppBase==null||AndroidVulkanBridge.viewport==null)return;
+            var pp=GraphicsDevice.PresentationParameters;
+            var old = AndroidVulkanBridge.Scene;
+            var next = new AndroidSceneViewport(AndroidVulkanBridge.viewport(pp.BackBufferWidth, pp.BackBufferHeight),
+                pp.BackBufferWidth, pp.BackBufferHeight);
+            if (next.Board == old.Board && next.BackBuffer == old.BackBuffer) return;
+            AndroidVulkanBridge.Scene = next;
+            if (!next.CanDraw) return;
+            // Layout callers still see physical geometry; actual drawing and hit testing
+            // use Scene, rather than re-deriving position from the backbuffer dimensions.
+            ScreenScales scale=GlobalStaticVars.gSexyAppBase.mScreenScales;
+            scale.mWidth=next.BackBuffer.X;scale.mHeight=next.BackBuffer.Y;
+            scale.mTransX=next.Board.X;scale.mTransY=next.Board.Y;scale.mScaleFactor=next.Scale;
+            var b=next.Board;
+            AndroidVulkanBridge.Reporter?.Invoke($"LAWN_VIEWPORT back={pp.BackBufferWidth}x{pp.BackBufferHeight} board={b.X},{b.Y},{b.Width},{b.Height} scene_scissor=on");
+        }
+
+        private void AndroidTouchInput(GameTime time,MouseState state){
+            Point window=Window.ClientBounds.Size;
+            var scene=AndroidVulkanBridge.Scene;
+            var pos=scene.Touch(state.Position,window,out bool inBoard);
+            var prev=scene.Touch(previousMouseState.Position,window,out _);
+            var touch=new _Touch{location=new CGPoint(pos.X,pos.Y),previousLocation=new CGPoint(prev.X,prev.Y),
+                timestamp=time.TotalGameTime.TotalSeconds};
+            if(state.LeftButton==ButtonState.Pressed&&previousMouseState.LeftButton==ButtonState.Released&&inBoard){
+                _androidCaptured=true;
+                GlobalStaticVars.gSexyAppBase.TouchBegan(touch);
+            }
+            else if(previousMouseState.LeftButton==ButtonState.Pressed&&state.LeftButton==ButtonState.Released&&_androidCaptured){
+                _androidCaptured=false;
+                GlobalStaticVars.gSexyAppBase.TouchEnded(touch);
+            }
+            else if(_androidCaptured&&state.Position!=previousMouseState.Position)
+                GlobalStaticVars.gSexyAppBase.TouchMoved(touch);
+        }
+#endif
 
         public void HandleInput(GameTime gameTime)
         {
@@ -477,6 +601,9 @@ namespace Sexy
             MouseState msstate = Mouse.GetState();
             _Touch mstouch = default(_Touch);
             //mstouch.location = new CGPoint(msstate.Position.X, msstate.Position.Y);
+#if ANDROID_VULKAN_BRIDGE
+            AndroidTouchInput(gameTime,msstate);
+#else
             ScreenScales s = GlobalStaticVars.gSexyAppBase.mScreenScales;
             mstouch.location = s.InvMapTouch(new CGPoint(msstate.Position.X, msstate.Position.Y));
             if (msstate.LeftButton == ButtonState.Pressed && previousMouseState.LeftButton == ButtonState.Released)
@@ -550,10 +677,19 @@ namespace Sexy
                 }
             }
 
+#endif
+#if ANDROID_VULKAN_BRIDGE
+            GamePadState state=GamePad.GetState(PlayerIndex.One);
+            if(state.Buttons.Back==ButtonState.Pressed&&previousGamepadState.Buttons.Back==ButtonState.Released)
+                GlobalStaticVars.gSexyAppBase.BackButtonPress();
+#endif
             List<string> keynames = new List<string>();
             KeyboardState keys = Keyboard.GetState();
             foreach (Keys it in keys.GetPressedKeys())
             {
+#if ANDROID_VULKAN_BRIDGE
+                if (!_androidIme.ShouldPoll(AndroidEditFocus(),it)) continue;
+#endif
                 if (previousKeyboardState.IsKeyUp(it))
                 {
                     GlobalStaticVars.gSexyAppBase.mWidgetManager.KeyDown((KeyCode)it);
@@ -562,6 +698,9 @@ namespace Sexy
             }
             foreach (Keys it in previousKeyboardState.GetPressedKeys())
             {
+#if ANDROID_VULKAN_BRIDGE
+                if (!_androidIme.ShouldPoll(AndroidEditFocus(),it)) continue;
+#endif
                 if (keys.IsKeyUp(it))
                 {
                     GlobalStaticVars.gSexyAppBase.mWidgetManager.KeyUp((KeyCode)it);
@@ -589,6 +728,18 @@ namespace Sexy
 
         protected override void OnDeactivated(object sender, EventArgs args)
         {
+#if ANDROID_VULKAN_BRIDGE
+            _androidCaptured=false;
+            _androidIme.Reset();
+            if(GlobalStaticVars.gSexyAppBase==null){base.OnDeactivated(sender,args);return;}
+            GlobalStaticVars.gSexyAppBase.mWidgetManager.mIMEHandler?.StopTextComposition();
+#elif DESKTOP_VULKAN
+            if (GlobalStaticVars.gSexyAppBase is null)
+            {
+                base.OnDeactivated(sender, args);
+                return;
+            }
+#endif
             GlobalStaticVars.gSexyAppBase.LostFocus();
             if (!GlobalStaticVars.gSexyAppBase.mMusicInterface.isStopped)
             {
@@ -674,7 +825,10 @@ namespace Sexy
         private GamePadState previousGamepadState = default(GamePadState);
         private MouseState previousMouseState = default(MouseState);
         private KeyboardState previousKeyboardState;
-        public string applicationStoragePath => mGameConfig.mStoragePath is not null ? Environment.ExpandEnvironmentVariables(mGameConfig.mStoragePath) : null;
+        internal string mResolvedStoragePath;
+        internal string mResolvedCustomConfigPath;
+        internal bool mStorageOverrideFromCommandLine;
+        public string applicationStoragePath => mResolvedStoragePath ?? AppContext.BaseDirectory;
 
         public int ironPythonPort => mGameConfig.mIronpythonPort ?? 8080;
 

@@ -73,11 +73,6 @@ namespace Lawn
         {
             if (theId == 0)
             {
-                if (mApp.mBoard.mNextSurvivalStageCounter != 1)
-                {
-                    string savedGameName = LawnCommon.GetSavedGameName(mApp.mGameMode, (int)mApp.mPlayerInfo.mId);
-                    mApp.EraseFile(savedGameName);
-                }
                 mApp.RestartLoopingSounds();
                 mApp.KillDialog(mId);
                 mApp.mMusic.StartGameMusic();

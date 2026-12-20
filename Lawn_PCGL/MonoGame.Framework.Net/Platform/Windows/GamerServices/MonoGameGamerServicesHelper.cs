@@ -125,7 +125,11 @@ namespace Microsoft.Xna.Framework.GamerServices
 
             if ((gameTime.TotalGameTime - gt).TotalSeconds > 5) // close after 10 seconds
             {
-                string strUsr = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
+#if ANDROID_VULKAN_BRIDGE
+                string strUsr = "androiduser";
+#else
+                string strUsr = OperatingSystem.IsWindows() ? System.Security.Principal.WindowsIdentity.GetCurrent().Name : Environment.UserName;
+#endif
 
                 if (strUsr.Contains(@"\"))
                 {

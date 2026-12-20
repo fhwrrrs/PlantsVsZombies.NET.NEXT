@@ -80,59 +80,70 @@ namespace Lawn
             }
         }
 
+        // Up to nine active slots use the original NEXT layout, which always
+        // stores nine presence/packet entries. The disjoint tag is used ONLY
+        // by ten-slot boards. Never infer format from the current player profile.
+        private const int LegacySlotCount = 9;
+        private const int TenSlotTag = -0x53420A;
+
         public override bool SaveToFile(Sexy.Buffer b)
         {
-            try
+            if ((uint)mNumPackets > GameConstants.SEEDBANK_MAX) return false;
+            if (!base.SaveToFile(b)) return false;
+            b.WriteLong(mConveyorBeltCounter);
+            b.WriteLong(mCutSceneDarken);
+            bool extended = mNumPackets == 10;
+            b.WriteLong(extended ? TenSlotTag : mNumPackets);
+            for (int i = 0; i < LegacySlotCount; i++)
             {
-                base.SaveToFile(b);
-                b.WriteLong(mConveyorBeltCounter);
-                b.WriteLong(mCutSceneDarken);
-                b.WriteLong(mNumPackets);
-                for (int i = 0; i < mSeedPackets.Length; i++)
-                {
-                    b.WriteBoolean(mSeedPackets[i] != null);
-                    if (mSeedPackets[i] != null)
-                    {
-                        mSeedPackets[i].SaveToFile(b);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                string message = ex.Message;
-                return false;
+                var packet = mSeedPackets[i];
+                if (packet == null && i < mNumPackets) return false;
+                b.WriteBoolean(packet != null);
+                if (packet != null && !packet.SaveToFile(b)) return false;
             }
             return true;
         }
 
         public override bool LoadFromFile(Sexy.Buffer b)
         {
-            try
+            if (!base.LoadFromFile(b)) return false;
+            mConveyorBeltCounter = b.ReadLong();
+            mCutSceneDarken = b.ReadLong();
+            int tag = b.ReadLong();
+            bool extended = tag == TenSlotTag;
+            if (!extended && (uint)tag > LegacySlotCount) return false;
+            mNumPackets = extended ? 10 : tag;
+            for (int i = 0; i < mSeedPackets.Length; i++)
             {
-                base.LoadFromFile(b);
-                mConveyorBeltCounter = b.ReadLong();
-                mCutSceneDarken = b.ReadLong();
-                mNumPackets = b.ReadLong();
-                for (int i = 0; i < mSeedPackets.Length; i++)
+                if (i < LegacySlotCount && b.ReadBoolean())
                 {
-                    bool flag = b.ReadBoolean();
-                    if (flag)
-                    {
-                        mSeedPackets[i] = new SeedPacket();
-                        mSeedPackets[i].LoadFromFile(b);
-                    }
-                    else
-                    {
-                        mSeedPackets[i] = null;
-                    }
+                    if (!mSeedPackets[i].LoadFromFile(b)) return false;
+                }
+                else
+                {
+                    if (i < LegacySlotCount && i < mNumPackets) return false;
+                    // Slots that were not saved may still be used after a shop
+                    // purchase or between survival stages.
+                    mSeedPackets[i].mIndex = i;
                 }
             }
-            catch (Exception ex)
-            {
-                string message = ex.Message;
-                return false;
-            }
             return true;
+        }
+
+        // All legacy Board fields remain at their expected offsets. At the old
+        // terminator, older readers see a non-777 marker and cleanly reject a
+        // ten-slot save instead of interpreting a packet as array dimensions.
+        internal bool WriteBoardExtension(Sexy.Buffer b)
+        {
+            if (mNumPackets != 10) return true;
+            b.WriteLong(TenSlotTag);
+            return mSeedPackets[9] != null && mSeedPackets[9].SaveToFile(b);
+        }
+
+        internal bool ReadBoardExtension(Sexy.Buffer b)
+        {
+            return mNumPackets != 10 ||
+                (b.ReadLong() == TenSlotTag && mSeedPackets[9].LoadFromFile(b) && mSeedPackets[9].mIndex == 9);
         }
 
         public void DrawSun(Graphics g)
@@ -160,7 +171,9 @@ namespace Lawn
         public bool MouseHitTest(int x, int y, out HitResult theHitResult)
         {
             theHitResult = default(HitResult);
-            if (x > mWidth * Constants.S - 50f)
+            // The old fixed 50px inset can exceed the entire low-resolution
+            // card. A ten-slot bank accepts the visible card face on all layouts.
+            if (mNumPackets == 10 ? x < 0 || x >= Constants.SMALL_SEEDPACKET_WIDTH : x > mWidth * Constants.S - 50f)
             {
                 return false;
             }

@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net10.0</TargetFramework>
+		<DefineConstants>LAWNMOD;DESKTOP_VULKAN</DefineConstants>
+		<PublishReadyToRun>false</PublishReadyToRun>
+		<TieredCompilation>false</TieredCompilation>
+	</PropertyGroup>
+	<PropertyGroup>
+    <VersionPrefix>0.14.0</VersionPrefix>
+		<VersionSuffix>alpha</VersionSuffix>
+	</PropertyGroup>
+	<PropertyGroup>
+		<ApplicationManifest>../Lawn_PCGL/app.manifest</ApplicationManifest>
+		<ApplicationIcon>../Lawn_PCGL/Icon.ico</ApplicationIcon>
+		<StartupObject>LAWN.PlantsVsZombies</StartupObject>
+		<AssemblyName>Lawn</AssemblyName>
+	</PropertyGroup>
+	<ItemGroup>
+		<TrimmerRootAssembly Include="Microsoft.Xna.Framework.Content.ContentTypeReader" Visible="false" />
+	</ItemGroup>
+	<ItemGroup>
+		<PackageReference Include="FontStashSharp.MonoGame" Version="1.3.6" />
+		<PackageReference Include="Lidgren.Network.Core2" Version="1.0.0" />
+		<PackageReference Include="MLEM.Data" Version="5.2.0" />
+		<PackageReference Include="MonoGame.Framework.Native" Version="3.8.6.1" />
+        <PackageReference Include="MonoGame.Runtime.Windows.Vulkan" Version="3.8.6.1" />
+        <PackageReference Include="MonoGame.Runtime.Linux.Vulkan" Version="3.8.6.1" />
+        <Compile Include="../Lawn_PCGL/**/*.cs"
+                 Exclude="../Lawn_PCGL/bin/**;../Lawn_PCGL/Audio/DesktopGlVorbisCompatibility.cs;../Lawn_PCGL/obj/**;../Lawn_PCGL/MonoGame.IMEHelper.DesktopGL/**" />
+		<PackageReference Include="MonoGame.IMEHelper.Common" Version="0.9.0" />
+		<PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
+	</ItemGroup>
+	<ItemGroup Condition="$(DefineConstants.Contains('LAWNMOD'))">
+		<PackageReference Include="IronPython" Version="3.4.0" />
+		<PackageReference Include="IronPython.StdLib" Version="3.4.0" />
+		<PackageReference Include="MonoMod.RuntimeDetour" Version="25.3.4" />
+		<PackageReference Include="WebSocketSharp.NetCore" Version="1.0.1-alpha.4" />
+	</ItemGroup>
+	<ItemGroup>
+		<EmbeddedResource Include="../Lawn_PCGL/Icon.ico">
+			<LogicalName>Icon.ico</LogicalName>
+		</EmbeddedResource>
+		<EmbeddedResource Include="../Lawn_PCGL/Icon.bmp">
+			<LogicalName>Icon.bmp</LogicalName>
+		</EmbeddedResource>
+	</ItemGroup>
+	<ItemGroup>
+		<None Include="$(ProjectDir)Content\**" CopyToOutputDirectory="PreserveNewest" />
+		<None Include="../Lawn_PCGL/Icon.bmp" Link="Icon.bmp" CopyToOutputDirectory="PreserveNewest" />
+	</ItemGroup>
+	<Import Project="..\Lawn_Shared\Lawn_Shared.projitems" Label="Shared" />
+	<Import Project="..\MonoGame.Framework.Net\MonoGame.Framework.Net.projitems" Label="Shared" />
+	<Import Project="..\IronPyInteractiveDef_Shared\IronPyInteractiveDef_Shared.projitems" Label="Shared" Condition="$(DefineConstants.Contains('LAWNMOD'))" />
+	<Import Project="..\LawnModExtension\LawnModExtension.projitems" Label="Shared" Condition="$(DefineConstants.Contains('LAWNMOD'))" />
+</Project>

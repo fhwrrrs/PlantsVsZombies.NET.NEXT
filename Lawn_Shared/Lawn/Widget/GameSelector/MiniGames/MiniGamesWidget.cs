@@ -362,7 +362,8 @@ namespace Lawn
             switch (mMode)
             {
             case MiniGameMode.Games:
-                return TodStringFile.TodStringTranslate(ChallengeScreen.gChallengeDefs[index + 14].mChallengeName);
+                if (index == 8) return TodStringFile.TodStringTranslate(ChallengeScreen.AquariumDefinition.mChallengeName);
+                return TodStringFile.TodStringTranslate(ChallengeScreen.gChallengeDefs[GetGameModeMiniGames(index) - 1].mChallengeName);
             case MiniGameMode.IZombie:
                 if (index == 10)
                 {
@@ -407,50 +408,9 @@ namespace Lawn
 
         public int GetGameModeMiniGames(int index)
         {
-            return 1 <= index && index <= (int)GameMode.MiniGameCount ? index - 1 + (int)GameMode.MiniGameStart : -1;
-            /*switch (index)
-            {
-            case 1:
-                return 16;
-            case 2:
-                return 17;
-            case 3:
-                return 18;
-            case 4:
-                return 19;
-            case 5:
-                return 20;
-            case 6:
-                return 21;
-            case 7:
-                return 22;
-            case 8:
-                return 23;
-            case 9:
-                return 24;
-            case 10:
-                return 25;
-            case 11:
-                return 26;
-            case 12:
-                return 27;
-            case 13:
-                return 28;
-            case 14:
-                return 29;
-            case 15:
-                return 30;
-            case 16:
-                return 31;
-            case 17:
-                return 32;
-            case 18:
-                return 33;
-            case 19:
-                return 34;
-            default:
-                return -1;
-            }*/
+            if (index < 1 || index > (int)GameMode.MiniGameCount) return -1;
+            if (index == 8) return (int)GameMode.ChallengeZombiquarium;
+            return (int)GameMode.MiniGameStart + index - (index < 8 ? 1 : 2);
         }
 
         public void DrawBackgroundThumbnailForLevel(Graphics g, int theX, int theY, int theLevel)
@@ -458,12 +418,21 @@ namespace Lawn
             Image imageForMode = GetImageForMode(theLevel);
             if (imageForMode != null)
             {
-                g.DrawImage(imageForMode, theX, theY + 2);
+                if (mMode == MiniGameMode.Games && theLevel == 8)
+                {
+                    var thumb = AtlasResources.IMAGE_MINIGAMES_BEGHOULED_TWIST;
+                    g.DrawImage(imageForMode, new TRect(theX, theY + 2, thumb.mWidth, thumb.mHeight),
+                        new TRect(0, 0, imageForMode.mWidth, imageForMode.mHeight));
+                }
+                else
+                    g.DrawImage(imageForMode, theX, theY + 2);
             }
         }
 
         public Image GetImageForGames(int index)
         {
+            if (index == 8) return AtlasResources.IMAGE_SEEDPACKET_ZOMBIEQUARIUM;
+            if (index > 8) index--;
             Image result = null;
             switch (index)
             {
@@ -550,8 +519,14 @@ namespace Lawn
                     index = ExtraStart + extra + 1;
                 else if (aGameMode == GameMode.ChallengeLastStandPoolEndless && HasLastStandPoolEndlessEntry())
                     index = LastStandPoolEndlessTile() + 1;
+                else if (aGameMode == GameMode.ChallengeZombiquarium)
+                    index = 8;
                 else if (aGameMode >= GameMode.MiniGameStart && aGameMode <= GameMode.ChallengeFinalBoss)
+                {
                     index = (int)aGameMode + 1 - (int)GameMode.MiniGameStart;
+                    if (index >= 8)
+                        index++;
+                }
                 break;
             case MiniGameMode.IZombie:
                 if (mApp.IsIZombieLevel())

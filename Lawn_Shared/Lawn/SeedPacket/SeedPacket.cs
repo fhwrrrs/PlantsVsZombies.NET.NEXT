@@ -543,6 +543,11 @@ namespace Lawn
                 mBoard.mChallenge.BeghouledPacketClicked(this);
                 return;
             }
+            if (mApp.mGameMode == GameMode.ChallengeZombiquarium)
+            {
+                mBoard.mChallenge.ZombiquariumPacketClicked(this);
+                return;
+            }
             mBoard.mCursorObject.mType = mPacketType;
             mBoard.mCursorObject.mImitaterType = mImitaterType;
             mBoard.mCursorObject.mCursorType = CursorType.PlantFromBank;
@@ -758,7 +763,7 @@ namespace Lawn
             {
                 theSeedtype = theImitaterType;
             }
-            if (mApp.mGameMode != GameMode.ChallengeBeghouled && mApp.mGameMode != GameMode.ChallengeBeghouledTwist && !mApp.UsesLastStandRules() && !mApp.IsIZombieLevel() && !mApp.IsScaryPotterLevel())
+            if (mApp.mGameMode != GameMode.ChallengeZombiquarium && mApp.mGameMode != GameMode.ChallengeBeghouled && mApp.mGameMode != GameMode.ChallengeBeghouledTwist && !mApp.UsesLastStandRules() && !mApp.IsIZombieLevel() && !mApp.IsScaryPotterLevel())
             {
                 if (mApp.IsWhackAZombieLevel())
                 {

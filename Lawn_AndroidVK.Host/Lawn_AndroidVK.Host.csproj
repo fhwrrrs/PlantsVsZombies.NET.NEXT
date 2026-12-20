@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android36.0</TargetFramework>
+    <SupportedOSPlatformVersion>29.0</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <ApplicationId>net.pvznext.lawnvk</ApplicationId>
+    <ApplicationTitle>PvZ .NET Vulkan</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <AndroidManifest>AndroidManifest.xml</AndroidManifest>
+    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <UseMonoRuntime>true</UseMonoRuntime>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <!-- The managed launcher uses the SDK's runtime provider and dynamic Java peer registration. -->
+    <AndroidEnableMarshalMethods>false</AndroidEnableMarshalMethods>
+    <AndroidUseSharedRuntime>false</AndroidUseSharedRuntime>
+    <AndroidUseAssemblyStore>true</AndroidUseAssemblyStore>
+    <PublishTrimmed>false</PublishTrimmed>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PvzVulkanArtifacts Condition="'$(PvzVulkanArtifacts)' == ''">$(MSBuildProjectDirectory)/../artifacts/android-vulkan</PvzVulkanArtifacts>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Lawn_AndroidVK/Lawn_AndroidVK.csproj" />
+    <Reference Include="MonoGame.Framework">
+      <HintPath>$(PvzVulkanArtifacts)/MonoGame.Framework.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <AndroidJavaSource Remove="Java/**/*.java" />
+    <AndroidJavaLibrary Include="$(PvzVulkanArtifacts)/pvz-sdl-host.jar" />
+    <!-- SDL's Java class loader owns the SDL JNI_OnLoad sequence. -->
+    <AndroidNativeLibrary Include="$(PvzVulkanArtifacts)/lib/arm64-v8a/libSDL2.so;$(PvzVulkanArtifacts)/lib/arm64-v8a/libmgruntime.so;$(PvzVulkanArtifacts)/lib/arm64-v8a/libpvzvkmanagedhost.so" />
+  </ItemGroup>
+  <Target Name="VerifyVulkanDependencies" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(PvzVulkanArtifacts)/MonoGame.Framework.dll')" Text="Build the Android Vulkan MonoGame Framework before the host. See Lawn_AndroidVK.Host/README.md." />
+    <Error Condition="!Exists('$(PvzVulkanArtifacts)/pvz-sdl-host.jar')" Text="Build the Android Vulkan SDL Java host before packaging. See Lawn_AndroidVK.Host/README.md." />
+    <Error Condition="!Exists('$(PvzVulkanArtifacts)/lib/arm64-v8a/libSDL2.so') or !Exists('$(PvzVulkanArtifacts)/lib/arm64-v8a/libmgruntime.so') or !Exists('$(PvzVulkanArtifacts)/lib/arm64-v8a/libpvzvkmanagedhost.so')" Text="Build the three Android Vulkan arm64 native dependencies before packaging. See Lawn_AndroidVK.Host/README.md." />
+  </Target>
+</Project>

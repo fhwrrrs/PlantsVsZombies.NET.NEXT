@@ -22,45 +22,6 @@ namespace Lawn
             _ => "Last Stand: Pool (Endless)"
         };
 
-        internal static string LastStandPoolReadFailedMessage => Constants.Language switch
-        {
-            Constants.LanguageIndex.zh_cn => "无法读取这局存档。原文件已保留，没有开启新局。",
-            _ => "This saved game could not be loaded. The file was kept and no new game was started."
-        };
-
-        private void ShowLastStandPoolReadError()
-        {
-            ShowGameSelectorQuickPlay(false);
-            LawnMessageBox(49, LastStandPoolEndlessName, LastStandPoolReadFailedMessage,
-                "[DIALOG_BUTTON_OK]", "", 3, null);
-        }
-
-        private void DiscardFailedBoardLoad()
-        {
-            if (IsLastStandPoolEndless())
-            {
-                // Rejecting a partially decoded board must not run the normal completion cleanup.
-                mBoard.mLevelComplete = false;
-                mBoardResult = BoardResult.None;
-            }
-            KillBoard();
-        }
-
-        private bool HasLastStandPoolSave(string relativePath)
-        {
-            try
-            {
-                _ = File.GetAttributes(Path.Combine(applicationStoragePath, relativePath));
-                return true;
-            }
-            catch (FileNotFoundException) { return false; }
-            catch (DirectoryNotFoundException) { return false; }
-            catch (Exception error) when (IsLastStandFileError(error)) { return true; }
-        }
-
-        internal static bool IsLastStandFileError(Exception error) =>
-            error is IOException or UnauthorizedAccessException or System.Security.SecurityException;
-
         private readonly Dictionary<uint, int> lastStandPoolBest = new();
         private static string LastStandPoolScorePath(string storage, uint id) => Path.Combine(storage,
             GlobalStaticVars.GetDocumentsDir(), "userdata",
@@ -86,7 +47,7 @@ namespace Lawn
                         score = Math.Max(0, BinaryPrimitives.ReadInt32LittleEndian(bytes[4..]));
                 }
             }
-            catch (Exception error) when (IsLastStandFileError(error))
+            catch (Exception error) when (BoardSaveStore.IsFileError(error))
             {
                 if (error is not FileNotFoundException and not DirectoryNotFoundException)
                     Debug.Log(DebugType.Warn, "Cannot read the separate Last Stand endless score: " + error.Message);
@@ -116,7 +77,7 @@ namespace Lawn
                 File.Move(temp, target, overwrite: true);
                 lastStandPoolBest[id] = completed;
             }
-            catch (Exception error) when (IsLastStandFileError(error))
+            catch (Exception error) when (BoardSaveStore.IsFileError(error))
             {
                 // Failure of the optional score never suppresses the round or board save.
                 Debug.Log(DebugType.Warn, "Cannot write the separate Last Stand endless score: " + error.Message);
@@ -124,7 +85,7 @@ namespace Lawn
             finally
             {
                 try { File.Delete(temp); }
-                catch (Exception error) when (IsLastStandFileError(error)) { }
+                catch (Exception error) when (BoardSaveStore.IsFileError(error)) { }
             }
         }
 
@@ -132,7 +93,7 @@ namespace Lawn
         {
             lastStandPoolBest.Remove(id);
             try { File.Delete(LastStandPoolScorePath(applicationStoragePath, id)); }
-            catch (Exception error) when (IsLastStandFileError(error))
+            catch (Exception error) when (BoardSaveStore.IsFileError(error))
             {
                 Debug.Log(DebugType.Warn, "Cannot delete the separate Last Stand endless score: " + error.Message);
             }

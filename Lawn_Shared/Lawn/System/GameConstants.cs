@@ -771,7 +771,7 @@ namespace Lawn
 
         public const int PRICE_MULTIPLIER = 10;
 
-        public const int MINI_GAME_COUNT = 19;
+        public const int MINI_GAME_COUNT = 20;
 
         public const int I_ZOMBIE_LEVEL_COUNT = 10;
 
@@ -859,7 +859,7 @@ namespace Lawn
 
         public const int WAKE_UP_TIME = 100;
 
-        public const int SEEDBANK_MAX = 9;
+        public const int SEEDBANK_MAX = 10;
 
         public const int SLOT_MACHINE_TIME = 400;
 

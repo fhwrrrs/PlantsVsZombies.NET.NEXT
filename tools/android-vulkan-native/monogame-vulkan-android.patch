@@ -1,0 +1,744 @@
+--- a/native/monogame/vulkan/MGG_Vulkan.cpp
++++ b/native/monogame/vulkan/MGG_Vulkan.cpp
+@@ -3,6 +3,10 @@
+ // file 'LICENSE.txt', which is part of this source code package.
+ 
+ #include "api_MGG.h"
++#if defined(__ANDROID__)
++#include <atomic>
++#include <jni.h>
++#endif
+ 
+ #include "mg_common.h"
+ 
+@@ -46,6 +50,7 @@
+ #include <SDL_vulkan.h>
+ #include <SDL_syswm.h>
+ #include <SDL_events.h>
++#include <SDL_timer.h>
+ #endif
+ 
+ #ifdef _WIN32
+@@ -69,6 +74,48 @@
+ 
+ // Makes sense for 2026.
+ #define MGVK_MAX_MIPS 16
++#if defined(__ANDROID__)
++#include <android/log.h>
++#include "AndroidSwapchainPolicy.h"
++#include "AndroidFramePolicy.h"
++struct AndroidSurfaceSnapshot {
++    bool active=false, ready=false;
++    unsigned generation=0;
++    int viewWidth=0, viewHeight=0, left=0, top=0, right=0, bottom=0;
++};
++static AndroidSurfaceSnapshot androidSurface;
++static std::mutex androidSurfaceMutex; // UI writes, SDL/graphics thread reads; no Vulkan work on UI.
++static AndroidSurfaceSnapshot ReadAndroidSurface()
++{
++    std::lock_guard lock(androidSurfaceMutex);
++    return androidSurface;
++}
++
++extern "C" JNIEXPORT void JNICALL
++Java_net_pvznext_lawnvk_SdlGameActivity_publishSurface(JNIEnv*,jclass,
++    jboolean active,jboolean ready,jint generation,jint w,jint h,jint left,jint top,jint right,jint bottom)
++{
++    std::lock_guard lock(androidSurfaceMutex);
++    androidSurface={active!=0,ready!=0,unsigned(generation),w,h,left,top,right,bottom};
++}
++
++MG_EXPORT void MGG_AndroidSurfaceBounds(mgint* width,mgint* height,mgint* left,mgint* top,mgint* right,mgint* bottom)
++{
++    const auto v=ReadAndroidSurface();
++    *width=v.viewWidth; *height=v.viewHeight; *left=v.left; *top=v.top; *right=v.right; *bottom=v.bottom;
++}
++
++// Platform diagnostics go to Android logcat; no callback or diagnostic file.
++static void LogAndroidStage(const char* text) {
++    __android_log_write(ANDROID_LOG_DEBUG, "PvZVulkan", text);
++}
++static void LogAndroidResult(const char* text,int value){
++    char line[144];snprintf(line,sizeof(line),"%s result=%d",text,value);LogAndroidStage(line);
++}
++#else
++static inline void LogAndroidStage(const char*){}
++static inline void LogAndroidResult(const char*,int){}
++#endif
+ 
+ // TODO: We should expose this to C# somehow.
+ bool MGVK_ValidationEnabled = false;
+@@ -238,6 +285,21 @@
+ 
+ struct MGG_GraphicsDevice
+ {
++#if defined(__ANDROID__)
++	bool androidWsiBroken=false;
++	bool androidPresentTraced=false;
++    bool androidRebuildSurface=false;
++    bool androidSuspended=false;
++    bool androidBcCapsTraced=false;
++    unsigned androidSurfaceGeneration=0;
++    unsigned androidSwapGeneration=0;
++    unsigned androidFailures=0;
++    uint64_t androidNextRebuild=0;
++    int androidDrawableWidth=0, androidDrawableHeight=0;
++    VkExtent2D androidExtent{};
++    VkResult androidFatal=VK_SUCCESS;
++    SDL_Window* androidSdlWindow=nullptr;
++#endif
+ 	VkInstance instance = VK_NULL_HANDLE;
+ 
+ 	VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+@@ -780,11 +842,13 @@
+ 
+ MGG_GraphicsSystem* MGG_GraphicsSystem_Create()
+ {
++	LogAndroidStage("VK_SYSTEM_ENTER");
+ #ifndef __APPLE__
+ 	printf("Initializing volk.\n");
+ 	auto err = volkInitialize();
+ 	if (err != VK_SUCCESS)
+ 	{
++		LogAndroidResult("VK_VOLK_FAIL",int(err));
+ 		printf("Failed to initialize volk!\n");
+ 		return nullptr;
+ 	}
+@@ -794,7 +858,11 @@
+ 
+ 	VkApplicationInfo app_info = { VK_STRUCTURE_TYPE_APPLICATION_INFO };
+ 	app_info.pNext = nullptr;
++#if defined(__ANDROID__)
++	app_info.apiVersion=VK_API_VERSION_1_1; // the Android APK already requires Vulkan 1.1
++#else
+ 	app_info.apiVersion = VK_API_VERSION_1_0;
++#endif
+ 
+ 	// TODO: pass these thru from C# is more flexible!
+ 	app_info.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
+@@ -850,6 +918,7 @@
+ 			else
+ 			{
+ 				fflush(stdout);
++				LogAndroidStage("VK_SDL_EXTENSIONS_LIST_FAIL");
+ 				printf("SDL_Vulkan_GetInstanceExtensions failed to populate: %s\n", SDL_GetError());
+ 				fflush(stdout);
+ 
+@@ -859,6 +928,7 @@
+ 		else
+ 		{
+ 			fflush(stdout);
++			LogAndroidStage("VK_SDL_EXTENSIONS_COUNT_FAIL");
+ 			printf("SDL_Vulkan_GetInstanceExtensions failed to get count: %s\n", SDL_GetError());
+ 			fflush(stdout);
+ 
+@@ -868,8 +938,12 @@
+ #endif
+ 
+ 	// Check instance-level extensions support or if they are core in this instance
+-	uint32_t version;
++	uint32_t version=VK_API_VERSION_1_0;
++	if(vkEnumerateInstanceVersion==nullptr){LogAndroidStage("VK_INSTANCE_VERSION_MISSING");return nullptr;}
+ 	err = vkEnumerateInstanceVersion(&version);
++#if defined(__ANDROID__)
++	if(version<VK_API_VERSION_1_1){LogAndroidStage("VK_LOADER_BELOW_1_1");return nullptr;}
++#endif
+ 	if (err != VK_SUCCESS)
+ 	{
+ 		printf("Failed to retrieve Vulkan instance version!\n");
+@@ -926,7 +1000,9 @@
+ 
+ 	VkInstance instance = VK_NULL_HANDLE;
+ 
++	LogAndroidStage("VK_CREATE_INSTANCE_ENTER");
+ 	err = vkCreateInstance(&instance_create_info, nullptr, &instance);
++	LogAndroidResult("VK_CREATE_INSTANCE_RETURN",int(err));
+ 	if (err != VK_SUCCESS)
+ 	{
+ 		printf("Failed to create Vulkan instance!\n");
+@@ -1294,6 +1370,7 @@
+ 
+ MGG_GraphicsDevice* MGG_GraphicsDevice_Create(MGG_GraphicsSystem* system, MGG_GraphicsAdapter* adapter)
+ {
++	LogAndroidStage("VK_DEVICE_ENTER");
+ 	assert(system != nullptr);
+ 	assert(adapter != nullptr);
+ 
+@@ -1371,6 +1448,8 @@
+ 	{
+ 		printf("%s is not supported by this driver!\n", VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+ 		// This is a critical failure.
++		LogAndroidStage("VK_DEVICE_SWAPCHAIN_EXTENSION_MISSING");
++		delete device;
+ 		return nullptr;
+ 	}
+ 
+@@ -1404,6 +1483,13 @@
+ 		enabledFeatures.samplerAnisotropy = VK_TRUE;
+ 	}
+ 
++#if defined(__ANDROID__)
++    // Required only when a mobile GPU advertises BC. Older ARM Mali devices
++    // usually don't; then MonoGame's existing XNB reader expands DXT to RGBA.
++    enabledFeatures.textureCompressionBC=device->deviceFeatures.textureCompressionBC;
++    LogAndroidResult("VK_ANDROID_TEXTURE_BC_ENABLED",int(enabledFeatures.textureCompressionBC));
++#endif
++
+ 	VkDeviceCreateInfo deviceCreateInfo = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO };
+ 	deviceCreateInfo.queueCreateInfoCount = 1;
+ 	deviceCreateInfo.pQueueCreateInfos = &queueCreateInfo;
+@@ -1417,6 +1503,7 @@
+ 		VkPhysicalDeviceCustomBorderColorFeaturesEXT supportedCbc = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT };
+ 		VkPhysicalDeviceFeatures2 supportedFeatures2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+ 		supportedFeatures2.pNext = &supportedCbc;
++		if(vkGetPhysicalDeviceFeatures2==nullptr){LogAndroidStage("VK_DEVICE_FEATURES2_FUNCTION_MISSING");delete device;return nullptr;}
+ 		vkGetPhysicalDeviceFeatures2(device->physicalDevice, &supportedFeatures2);
+ 
+ 		extensions.push_back(VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME);
+@@ -1428,10 +1515,20 @@
+ 	VkPhysicalDeviceScalarBlockLayoutFeatures scalarFeatures = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES };
+ 	if (scalarBlockLayoutSupported)
+ 	{
+-		extensions.push_back(VK_EXT_SCALAR_BLOCK_LAYOUT_EXTENSION_NAME);
+-		scalarFeatures.scalarBlockLayout = VK_TRUE;
+-		scalarFeatures.pNext = lastFeature;
+-		lastFeature = &scalarFeatures;
++#if defined(__ANDROID__)
++		VkPhysicalDeviceFeatures2 supported={VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
++		supported.pNext=&scalarFeatures;
++		if(vkGetPhysicalDeviceFeatures2==nullptr){LogAndroidStage("VK_DEVICE_SCALAR_FEATURES2_FUNCTION_MISSING");delete device;return nullptr;}
++		vkGetPhysicalDeviceFeatures2(device->physicalDevice,&supported);
++		if(scalarFeatures.scalarBlockLayout){
++#endif
++			extensions.push_back(VK_EXT_SCALAR_BLOCK_LAYOUT_EXTENSION_NAME);
++			scalarFeatures.scalarBlockLayout = VK_TRUE;
++			scalarFeatures.pNext = lastFeature;
++			lastFeature = &scalarFeatures;
++#if defined(__ANDROID__)
++		}
++#endif
+ 	}
+ 	if (hlslFunctionalitySupported)
+ 		extensions.push_back(VK_GOOGLE_HLSL_FUNCTIONALITY1_EXTENSION_NAME);
+@@ -1451,7 +1548,10 @@
+ 	deviceCreateInfo.enabledExtensionCount = extensions.size();
+ 	deviceCreateInfo.ppEnabledExtensionNames = extensions.data();
+ 
++	LogAndroidStage("VK_CREATE_DEVICE_ENTER");
+ 	auto res = vkCreateDevice(device->physicalDevice, &deviceCreateInfo, NULL, &device->device);
++	LogAndroidResult("VK_CREATE_DEVICE_RETURN",int(res));
++	if(res!=VK_SUCCESS){delete device;return nullptr;}
+ 	VK_CHECK_RESULT(res);
+ 	VK_SET_OBJECT_NAME(device->device, device->device, VK_OBJECT_TYPE_DEVICE, "MGG_GraphicsDevice.device");
+ 	VK_SET_OBJECT_NAME(device->device, device->physicalDevice, VK_OBJECT_TYPE_PHYSICAL_DEVICE, "MGG_GraphicsDevice.physicalDevice");
+@@ -1460,7 +1560,10 @@
+ 	allocatorInfo.instance = system->instance;
+ 	allocatorInfo.physicalDevice = device->physicalDevice;
+ 	allocatorInfo.device = device->device;
+-	vmaCreateAllocator(&allocatorInfo, &device->allocator);
++	LogAndroidStage("VK_VMA_ENTER");
++	auto vmaResult=vmaCreateAllocator(&allocatorInfo, &device->allocator);
++	LogAndroidResult("VK_VMA_RETURN",int(vmaResult));
++	if(vmaResult!=VK_SUCCESS){vkDestroyDevice(device->device,nullptr);delete device;return nullptr;}
+ 
+ 	vkGetDeviceQueue(device->device, device->graphicsQueueFamily, 0, &device->queue);
+ 
+@@ -1468,11 +1571,13 @@
+ 	cmdPoolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+ 	cmdPoolInfo.queueFamilyIndex = device->graphicsQueueFamily;
+ 	res = vkCreateCommandPool(device->device, &cmdPoolInfo, nullptr, &device->cmdPool);
++	if(res!=VK_SUCCESS){LogAndroidResult("VK_COMMAND_POOL_FAIL",int(res));vmaDestroyAllocator(device->allocator);vkDestroyDevice(device->device,nullptr);delete device;return nullptr;}
+ 	VK_CHECK_RESULT(res);
+ 	VK_SET_OBJECT_NAME(device->device, device->cmdPool, VK_OBJECT_TYPE_COMMAND_POOL, "MGG_GraphicsDevice.cmdPool");
+ 
+ 	// Create the command pool for graphics transfers.
+ 	res = vkCreateCommandPool(device->device, &cmdPoolInfo, nullptr, &device->transferPool);
++	if(res!=VK_SUCCESS){LogAndroidResult("VK_TRANSFER_POOL_FAIL",int(res));vkDestroyCommandPool(device->device,device->cmdPool,nullptr);vmaDestroyAllocator(device->allocator);vkDestroyDevice(device->device,nullptr);delete device;return nullptr;}
+ 	VK_CHECK_RESULT(res);
+ 	VK_SET_OBJECT_NAME(device->device, device->transferPool, VK_OBJECT_TYPE_COMMAND_POOL, "MGG_GraphicsDevice.transferPool");
+ 
+@@ -1484,6 +1589,7 @@
+ 	pipelineCache.pInitialData = NULL;
+ 	pipelineCache.flags = 0;
+ 	res = vkCreatePipelineCache(device->device, &pipelineCache, nullptr, &device->pipelineCache);
++	if(res!=VK_SUCCESS){LogAndroidResult("VK_PIPELINE_CACHE_FAIL",int(res));vkDestroyCommandPool(device->device,device->transferPool,nullptr);vkDestroyCommandPool(device->device,device->cmdPool,nullptr);vmaDestroyAllocator(device->allocator);vkDestroyDevice(device->device,nullptr);delete device;return nullptr;}
+ 	VK_CHECK_RESULT(res);
+ 	VK_SET_OBJECT_NAME(device->device, device->pipelineCache, VK_OBJECT_TYPE_PIPELINE_CACHE, "MGG_GraphicsDevice.pipelineCache");
+ 
+@@ -1508,6 +1614,7 @@
+ 	memset(device->samplers, 0, sizeof(device->samplers));
+ 	memset(&device->pipelineState, 0, sizeof(device->pipelineState));
+ 
++	LogAndroidStage("VK_DEFAULT_TEXTURES_ENTER");
+ 	// Setup default "null" textures for each type.
+ 	{
+ 		auto tex = MGG_Texture_Create(device, MGTextureType::_2D, MGSurfaceFormat::Color, 2, 2, 1, 1, 1);
+@@ -1533,6 +1640,7 @@
+ 		device->nullTexture[(int)MGTextureType::Cube] = tex;
+ 	}
+ 
++	LogAndroidStage("VK_DEVICE_READY");
+ 	return device;
+ }
+ 
+@@ -1544,6 +1652,19 @@
+ 	}
+ 
+ 	// Destroy all the frame resources.
++#if defined(__ANDROID__)
++    // Drop any unsubmitted frame (e.g., Activity paused before its first Draw).
++    // With queue idle no command buffer here is pending.
++    for(auto& f:device->frames){
++        if(f.is_recording)vkResetCommandBuffer(f.commandBuffer,0);
++        f.is_recording=false;
++        f.is_rendering=false;
++        f.image_index=UINT32_MAX;
++    }
++    device->inRenderPass=false;
++    if (device->targets.targets[0] && device->targets.targets[0]->isSwapchain)
++        device->targets = {};
++#endif
+ 	device->pipelineState.targets = nullptr;
+ 
+ 	// Destroy framebuffers and render passes that are dependent on the swapchain.
+@@ -1595,11 +1716,13 @@
+ 		}
+ 	}
+ 
++#if !defined(__ANDROID__)
+ 	if (device->swapchain != VK_NULL_HANDLE)
+ 	{
+ 		vkDestroySwapchainKHR(device->device, device->swapchain, nullptr);
+ 		device->swapchain = VK_NULL_HANDLE;
+ 	}
++#endif
+ 
+ 	// Cleanup the swap chain images.
+ 	for (size_t i = 0; i < device->swapchainCount; i++)
+@@ -1631,6 +1754,13 @@
+ 
+ 		delete chain;
+ 	}
++#if defined(__ANDROID__)
++    if(device->swapchain!=VK_NULL_HANDLE){
++        vkDestroySwapchainKHR(device->device,device->swapchain,nullptr);
++        device->swapchain=VK_NULL_HANDLE;
++    }
++    device->androidExtent={};
++#endif
+ }
+ 
+ void MGG_GraphicsDevice_Destroy(MGG_GraphicsDevice* device)
+@@ -1716,8 +1846,25 @@
+ 	caps.SupportsPackedDepthStencil = true;
+ 	caps.SupportsDepthNonLinear = false;
+ 	caps.SupportsTextureMaxLevel = true;
++#if defined(__ANDROID__)
++    auto compatible=[&](VkFormat f){
++        if(!device->deviceFeatures.textureCompressionBC)return false;
++        VkFormatProperties p{};
++        vkGetPhysicalDeviceFormatProperties(device->physicalDevice,f,&p);
++        constexpr VkFormatFeatureFlags need=VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT|VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
++        return (p.optimalTilingFeatures&need)==need;
++    };
++    caps.SupportsDxt1=compatible(VK_FORMAT_BC1_RGBA_UNORM_BLOCK)&&compatible(VK_FORMAT_BC1_RGBA_SRGB_BLOCK);
++    caps.SupportsS3tc=compatible(VK_FORMAT_BC2_UNORM_BLOCK)&&compatible(VK_FORMAT_BC2_SRGB_BLOCK)&&
++                     compatible(VK_FORMAT_BC3_UNORM_BLOCK)&&compatible(VK_FORMAT_BC3_SRGB_BLOCK);
++    if(!device->androidBcCapsTraced){
++        device->androidBcCapsTraced=true;
++        char info[96];snprintf(info,sizeof(info),"VK_ANDROID_TEXTURE_FORMATS DXT1=%u DXT3_5=%u",unsigned(caps.SupportsDxt1),unsigned(caps.SupportsS3tc));LogAndroidStage(info);
++    }
++#else
+ 	caps.SupportsDxt1 = true;
+ 	caps.SupportsS3tc = true;
++#endif
+ 	caps.SupportsSRgb = true;
+ 	caps.SupportsDepthClamp = true;
+ 	caps.SupportsTextureArrays = true;
+@@ -1761,15 +1908,23 @@
+ 	// Create the surface.
+ #if defined(MG_SDL2)
+ 	auto sdl_window = (SDL_Window*)nativeWindowHandle;
++#if defined(__ANDROID__)
++    device->androidSdlWindow=sdl_window;
++#endif
+ 	if (sdl_window != device->window)
+ 	{
+ 		MGVK_CleanupSwapChain(device);
+ 
+ 		if (device->surface != nullptr)
+ 			vkDestroySurfaceKHR(device->instance, device->surface, nullptr);
++#if defined(__ANDROID__)
++        device->surface=VK_NULL_HANDLE;
++#endif
+ 
++		LogAndroidStage("VK_SDL_SURFACE_ENTER");
+ 		if (!SDL_Vulkan_CreateSurface(sdl_window, device->instance, &device->surface))
+ 		{
++			LogAndroidStage("VK_SDL_SURFACE_FAIL");
+ 			printf("SDL_Vulkan_CreateSurface failed: %s\n", SDL_GetError());
+ 			fflush(stdout);
+ 
+@@ -1779,6 +1934,7 @@
+ 		VK_SET_OBJECT_NAME(device->device, (uint64_t)device->surface, VK_OBJECT_TYPE_SURFACE_KHR, "MGG_GraphicsDevice.surface");
+ 
+ 		device->window = sdl_window;
++		LogAndroidStage("VK_SDL_SURFACE_READY");
+ 	}
+ #else
+ #error Not Implemented
+@@ -1788,7 +1944,41 @@
+ 
+ 	VkSurfaceCapabilitiesKHR surface_capabilities;
+ 	res = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device->physicalDevice, device->surface, &surface_capabilities);
++#if defined(__ANDROID__)
++	if(res != VK_SUCCESS) {
++		LogAndroidResult("VK_SURFACE_CAPS_FAIL",int(res));
++		fprintf(stderr,"Android Vulkan initial surface caps failure: %d\n",int(res));
++		return;
++	}
++	VkBool32 canPresent=VK_FALSE;
++	if(vkGetPhysicalDeviceSurfaceSupportKHR(device->physicalDevice,device->graphicsQueueFamily,device->surface,&canPresent)!=VK_SUCCESS||!canPresent){
++		LogAndroidStage("VK_SURFACE_QUEUE_UNSUPPORTED");
++		fprintf(stderr,"Android Vulkan graphics queue cannot present to the window\n");
++		return;
++	}
++	const auto policy = SelectAndroidSwapchainPolicy(surface_capabilities);
++	char capabilities[160];
++	snprintf(capabilities, sizeof(capabilities),
++		"VK_SURFACE_CAPS usage=0x%x transforms=0x%x current_transform=0x%x alpha=0x%x",
++		unsigned(surface_capabilities.supportedUsageFlags), unsigned(surface_capabilities.supportedTransforms),
++		unsigned(surface_capabilities.currentTransform), unsigned(surface_capabilities.supportedCompositeAlpha));
++	LogAndroidStage(capabilities);
++	if (policy.missingUsage != 0)
++	{
++		snprintf(capabilities, sizeof(capabilities),
++			"VK_SURFACE_REQUIRED_USAGE_MISSING requested=0x%x missing=0x%x",
++			unsigned(AndroidBackBufferUsage), unsigned(policy.missingUsage));
++		LogAndroidStage(capabilities);
++	}
++	if (!policy.hasIdentity)
++		LogAndroidStage("VK_SURFACE_IDENTITY_UNAVAILABLE prerotation_not_implemented");
++	if (policy.alpha == 0)
++		LogAndroidStage("VK_SURFACE_COMPOSITE_UNAVAILABLE requires_OPAQUE_or_INHERIT");
++	if (!policy.SupportsSwapchain())
++		return;
++#else
+ 	VK_CHECK_RESULT(res);
++#endif
+ 
+ 	// If max extent is zero'd, it means the window is minimized, and we should leave the swapchain to VK_NULL_HANDLE and stop rendering (this is done in MGP_Platform_BeforeDraw()).
+ 	if (surface_capabilities.maxImageExtent.width == 0 || surface_capabilities.maxImageExtent.height == 0)
+@@ -1830,6 +2020,20 @@
+ 	// We apply the extent range to the entire swapchain size to avoid surface scaling and errors.
+ 	uint32_t clampedWidth = std::clamp(width, surface_capabilities.minImageExtent.width, surface_capabilities.maxImageExtent.width);
+ 	uint32_t clampedHeight = std::clamp(height, surface_capabilities.minImageExtent.height, surface_capabilities.maxImageExtent.height);
++#if defined(__ANDROID__)
++	if(surface_capabilities.currentExtent.width!=UINT32_MAX){
++		clampedWidth=surface_capabilities.currentExtent.width;
++		clampedHeight=surface_capabilities.currentExtent.height;
++	}
++    else {
++        int drawableWidth=0, drawableHeight=0;
++        SDL_Vulkan_GetDrawableSize(sdl_window,&drawableWidth,&drawableHeight);
++        if(drawableWidth<=0||drawableHeight<=0)return;
++        clampedWidth=std::clamp(uint32_t(drawableWidth),surface_capabilities.minImageExtent.width,surface_capabilities.maxImageExtent.width);
++        clampedHeight=std::clamp(uint32_t(drawableHeight),surface_capabilities.minImageExtent.height,surface_capabilities.maxImageExtent.height);
++    }
++	if(!clampedWidth||!clampedHeight)return;
++#endif
+ 	device->colorFormat = vkColor;
+ 	device->depthFormat = vkDepth;
+ 	device->multiSampleCount = multiSampleCount;
+@@ -1839,11 +2043,15 @@
+ 	{
+ 		uint32_t format_count = 0;
+ 		res = vkGetPhysicalDeviceSurfaceFormatsKHR(device->physicalDevice, device->surface, &format_count, nullptr);
++		if(res!=VK_SUCCESS||format_count==0){LogAndroidResult("VK_SURFACE_FORMAT_COUNT_FAIL",int(res));return;}
+ 		VK_CHECK_RESULT(res);
+ 
+ 		std::vector<VkSurfaceFormatKHR> surfFormats(format_count);
+ 		res = vkGetPhysicalDeviceSurfaceFormatsKHR(device->physicalDevice, device->surface, &format_count, surfFormats.data());
++		if(res!=VK_SUCCESS){LogAndroidResult("VK_SURFACE_FORMAT_LIST_FAIL",int(res));return;}
+ 		VK_CHECK_RESULT(res);
++		if(format_count==1&&surfFormats.front().format==VK_FORMAT_UNDEFINED)
++			surfFormats.front().format=vkColor;
+ 
+ 	RETRY_SURFACE_FORMAT_SEARCH:
+ 
+@@ -1878,6 +2086,7 @@
+ 			// TODO: We need a better "log" method that isn't just printfs.
+ 			// TODO: Would be nice to log the unsupported surface format.
+ 
++			LogAndroidStage("VK_SURFACE_FORMAT_UNSUPPORTED");
+ 			printf("Requested swapchain format was unsupported!\n");
+ 			return;
+ 		}
+@@ -1938,10 +2147,21 @@
+ 	create_info.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+ 	create_info.imageExtent = extent;
+ 	create_info.imageArrayLayers = 1;
+-	create_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+ 	create_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
++#if defined(__ANDROID__)
++	create_info.imageUsage = AndroidBackBufferUsage;
++	create_info.preTransform = AndroidBackBufferTransform;
++	create_info.compositeAlpha = policy.alpha;
++	snprintf(capabilities, sizeof(capabilities),
++		"VK_SWAPCHAIN_SELECTION usage=0x%x transform=IDENTITY alpha=%s extent=%ux%u",
++		unsigned(create_info.imageUsage), policy.alpha == VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR ? "OPAQUE" : "INHERIT",
++		extent.width, extent.height);
++	LogAndroidStage(capabilities);
++#else
++	create_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+ 	create_info.preTransform = surface_capabilities.currentTransform;
+ 	create_info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
++#endif
+ 	create_info.presentMode = selectedPresentMode;
+ 	create_info.clipped = VK_TRUE;
+ 	//create_info.pNext = &scalingCreateInfo;
+@@ -1952,12 +2172,21 @@
+ 	if (surface_capabilities.maxImageCount > 0)
+ 		create_info.minImageCount = std::min(create_info.minImageCount, surface_capabilities.maxImageCount);
+ 
++	LogAndroidStage("VK_CREATE_SWAPCHAIN_ENTER");
+ 	res = vkCreateSwapchainKHR(device->device, &create_info, nullptr, &device->swapchain);
++	LogAndroidResult("VK_CREATE_SWAPCHAIN_RETURN",int(res));
++	if(res!=VK_SUCCESS){device->swapchain=VK_NULL_HANDLE;return;}
+ 	VK_CHECK_RESULT(res);
+ 	VK_SET_OBJECT_NAME(device->device, device->swapchain, VK_OBJECT_TYPE_SWAPCHAIN_KHR, "MGG_GraphicsDevice.swapchain");
+ 
+ 	uint32_t swapchainCount = 0;
+ 	res = vkGetSwapchainImagesKHR(device->device, device->swapchain, &swapchainCount, NULL);
++	if(res!=VK_SUCCESS||swapchainCount==0){
++		LogAndroidResult("VK_SWAPCHAIN_IMAGES_FAIL",int(res));
++		vkDestroySwapchainKHR(device->device,device->swapchain,nullptr);
++		device->swapchain=VK_NULL_HANDLE;
++		return;
++	}
+ 	VK_CHECK_RESULT(res);
+ 
+ 	// Do we need to change the number of swapchain images?  This can happen for various reasons
+@@ -1972,6 +2201,9 @@
+ 				// TODO: Should we wait for fences here or is vkDeviceWaitIdle enough?
+ 
+ 				auto& frame = device->frames[i];
++#if defined(__ANDROID__)
++                vkFreeCommandBuffers(device->device,device->cmdPool,1,&frame.commandBuffer);
++#endif
+ 				vkDestroySemaphore(device->device, frame.imageAcquiredSemaphore, nullptr);
+ 				vkDestroyFence(device->device, frame.completedFence, nullptr);
+ 				if (frame.uniforms)
+@@ -2034,6 +2266,11 @@
+ 
+ 	std::vector<VkImage> swapchainImages(swapchainCount);
+ 	res = vkGetSwapchainImagesKHR(device->device, device->swapchain, &swapchainCount, swapchainImages.data());
++#if defined(__ANDROID__)
++    if(res!=VK_SUCCESS||swapchainCount!=device->swapchainCount){
++        LogAndroidResult("VK_SWAPCHAIN_IMAGES_FAIL",int(res)); MGVK_CleanupSwapChain(device); return;
++    }
++#endif
+ 	VK_CHECK_RESULT(res);
+ 
+ 	for (uint32_t i = 0; i < swapchainCount; ++i)
+@@ -2113,7 +2350,22 @@
+ 		res = vkCreateSemaphore(device->device, &semaphore_create_info, NULL, &frame.imageAcquiredSemaphore);
+ 		VK_CHECK_RESULT(res);
+ 		VK_SET_OBJECT_NAME(device->device, frame.imageAcquiredSemaphore, VK_OBJECT_TYPE_SEMAPHORE, "MGVK_Frame.imageAcquiredSemaphore");
++#if defined(__ANDROID__)
++        // Match a new acquire semaphore with a clean signal/wait pair on each new image.
++        auto& signal=device->swapchains[i].renderCompleteSemaphore;
++        vkDestroySemaphore(device->device,signal,nullptr);
++        res=vkCreateSemaphore(device->device,&semaphore_create_info,nullptr,&signal);
++        VK_CHECK_RESULT(res);
++#endif
+ 	}
++#if defined(__ANDROID__)
++    device->androidExtent=extent;
++    ++device->androidSwapGeneration;
++    device->frameIndex=device->frame%device->swapchainCount;
++    SDL_Vulkan_GetDrawableSize(sdl_window,&device->androidDrawableWidth,&device->androidDrawableHeight);
++    device->androidSurfaceGeneration=ReadAndroidSurface().generation;
++    device->renderTargetDirty=true;
++#endif
+ }
+ 
+ void MGVK_RecreateSwapChain(MGG_GraphicsDevice* device)
+@@ -2182,8 +2434,18 @@
+ 		device->targets.targets[0]->isSwapchain;
+ 
+ 	MGVK_RecreateSwapChain(device, nativeWindowHandle, width, height, vkColor, vkDepth, multiSampleCount, syncInterval);
+-
++	if(device->swapchain==VK_NULL_HANDLE||device->frames.empty()){
++		LogAndroidStage("VK_SWAPCHAIN_REJECTED_BEFORE_FRAME");
++		return 0;
++	}
++#if defined(__ANDROID__)
++	device->androidWsiBroken=false;
++#endif
+ 	MGVK_PrepareFrame(device);
++#if defined(__ANDROID__)
++	if(device->androidWsiBroken||!device->frames[device->frameIndex].is_recording)return 0;
++#endif
++	LogAndroidStage("VK_FRAME_PREPARED");
+ 
+ 	if (isSwapchainBound)
+ 	{
+@@ -2259,8 +2521,22 @@
+ 	// Do we need to get the next swapchain image?
+ 	if (device->swapchain != VK_NULL_HANDLE && frame.image_index == -1)
+ 	{
++#if defined(__ANDROID__)
++		res = vkAcquireNextImageKHR(device->device, device->swapchain, device->androidSwapGeneration==1&&!device->androidPresentTraced?1000000000ULL:8000000ULL,
++			frame.imageAcquiredSemaphore, VK_NULL_HANDLE, &frame.image_index);
++		if(!AndroidFramePresented(res)){
++			frame.image_index=UINT32_MAX;
++            if(AndroidFrameWaiting(res))return;
++            if(!device->androidWsiBroken)LogAndroidResult("VK_ACQUIRE_FAIL",int(res));
++            device->androidWsiBroken=true;
++            device->androidRebuildSurface=res==VK_ERROR_SURFACE_LOST_KHR;
++            if(!AndroidWsiNeedsChain(res))device->androidFatal=res;
++			return;
++		}
++#else
+ 		res = vkAcquireNextImageKHR(device->device, device->swapchain, UINT64_MAX,
+ 			frame.imageAcquiredSemaphore, VK_NULL_HANDLE, &frame.image_index);
++#endif
+ 		VK_CHECK_RESULT(res);
+ 	}
+ 
+@@ -2276,6 +2552,9 @@
+ 	// This is only here for the first frame or for after the
+ 	// swapchain is resized...  normally this occurs on Present.
+ 	MGVK_TryAcquireSwap(device, frame);
++#if defined(__ANDROID__)
++	if(device->androidWsiBroken||frame.image_index==UINT32_MAX)return;
++#endif
+ 
+ 	// Cleanup resources from the last time this frame was rendered.
+ 	MGVK_ProcessDescriptorCaches(device, device->frame);
+@@ -2304,10 +2583,78 @@
+ {
+ 	assert(device != nullptr);
+ 
+-	// We do nothing here... everything is handled in Present().
++	// Desktop prepares the next frame in Present. Android does it in the lifecycle gate.
++#if defined(__ANDROID__)
++	if(device->androidWsiBroken||device->swapchain==VK_NULL_HANDLE||device->frames.empty()||
++	   device->frameIndex>=device->frames.size()||!device->frames[device->frameIndex].is_recording)return -1;
++#endif
+ 	return device->frameIndex;
+ }
+ 
++#if defined(__ANDROID__)
++MG_EXPORT void MGG_AndroidWindowSize(MGG_GraphicsDevice* device, mgint* width, mgint* height)
++{
++    *width=0; *height=0;
++    if(device->androidSdlWindow)SDL_GetWindowSize(device->androidSdlWindow,width,height);
++}
++
++MG_EXPORT mgbyte MGG_AndroidBackBufferSize(MGG_GraphicsDevice* device, mgint* width, mgint* height)
++{
++    *width=device->androidExtent.width; *height=device->androidExtent.height;
++    return *width>0 && *height>0;
++}
++
++// SDL game thread, before the next frame. 0=temporarily unavailable;
++// 1=frame ready; 2=new swapchain; 3=fatal (do not recreate a lost device).
++MG_EXPORT mgbyte MGG_AndroidPollFrame(MGG_GraphicsDevice* device)
++{
++    if(device->androidFatal!=VK_SUCCESS)return 3;
++    const auto state=ReadAndroidSurface();
++    auto* window=device->androidSdlWindow;
++    if(!window||!state.active||!state.ready){
++        if(!device->androidSuspended){device->androidSuspended=true; LogAndroidStage("VK_WSI_SUSPEND");}
++        return 0;
++    }
++    int w=0,h=0;
++    SDL_Vulkan_GetDrawableSize(window,&w,&h);
++    if(w<=0||h<=0)return 0;
++
++    const bool generationChanged=device->androidSurfaceGeneration!=0
++        && device->androidSurfaceGeneration!=state.generation;
++    bool rebuilt=false;
++    if(AndroidNeedsWsiUpdate(device->swapchain!=VK_NULL_HANDLE,device->androidWsiBroken,
++        device->androidSurfaceGeneration,state.generation,device->androidDrawableWidth,device->androidDrawableHeight,w,h)){
++        const uint64_t now=SDL_GetTicks64();
++        if(now<device->androidNextRebuild)return 0;
++        // Rebuild an invalid surface only when its Java generation changed
++        // or Vulkan explicitly reports surface loss. All recreation is on the SDL thread.
++        if(generationChanged||device->androidRebuildSurface)device->window=nullptr;
++        if(device->androidFailures<3)LogAndroidStage("VK_WSI_REBUILD");
++        MGVK_RecreateSwapChain(device,window,w,h,device->colorFormat,device->depthFormat,device->multiSampleCount,device->syncInterval);
++        if(device->swapchain==VK_NULL_HANDLE || device->frames.empty()){
++            device->androidWsiBroken=true;
++            device->androidNextRebuild=now+(++device->androidFailures<=3?240:900);
++            return 0;
++        }
++        device->androidWsiBroken=false;
++        device->androidRebuildSurface=false;
++        device->androidFailures=0;
++        device->androidNextRebuild=now+240;
++        rebuilt=true;
++    }else if(device->androidSurfaceGeneration==0){
++        device->androidSurfaceGeneration=state.generation;
++    }
++    if(device->androidSuspended){
++        device->androidSuspended=false;
++        LogAndroidStage("VK_WSI_RESUME_READY");
++    }
++    if(!device->frames[device->frameIndex].is_recording)MGVK_PrepareFrame(device);
++    if(device->androidFatal!=VK_SUCCESS)return 3;
++    if(rebuilt)return 2; // Dimensions usable, even if this acquire timed out; managed will retry draw.
++    return MGG_GraphicsDevice_BeginFrame(device)>=0 ? 1 : 0;
++}
++#endif
++
+ void MGG_GraphicsDevice_Clear(MGG_GraphicsDevice* device, MGClearOptions options, Vector4& color, mgfloat depth, mgint stencil)
+ {
+ 	assert(device != nullptr);
+@@ -2649,6 +2996,11 @@
+ 		submitInfo.signalSemaphoreCount = 1;
+ 		submitInfo.pSignalSemaphores = &swap.renderCompleteSemaphore;
+ 		res = vkQueueSubmit(device->queue, 1, &submitInfo, frame.completedFence);
++#if defined(__ANDROID__)
++		if(res!=VK_SUCCESS){
++			device->androidWsiBroken=true;device->androidFatal=res;LogAndroidResult("VK_PRESENT_SUBMIT_FAIL",int(res));return;
++		}
++#endif
+ 
+ 		VkPresentInfoKHR presentInfo = { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
+ 		presentInfo.waitSemaphoreCount = 1;
+@@ -2657,6 +3009,20 @@
+ 		presentInfo.pSwapchains = &device->swapchain;
+ 		presentInfo.pImageIndices = &frame.image_index;
+ 		res = vkQueuePresentKHR(device->queue, &presentInfo);
++#if defined(__ANDROID__)
++		if(!device->androidPresentTraced){
++			device->androidPresentTraced=true;LogAndroidResult("VK_FIRST_PRESENT_RETURN",int(res));
++		}
++		// A true window loss is a diagnostic outcome; stop safely instead of
++		// touching swapchain/old-frame references after a failed recreation.
++        if(!AndroidFramePresented(res)){
++            frame.is_rendering=true;
++            device->androidWsiBroken=true;
++            device->androidRebuildSurface=res==VK_ERROR_SURFACE_LOST_KHR;
++            if(!AndroidWsiNeedsChain(res))device->androidFatal=res;
++            LogAndroidResult("VK_PRESENT_FAIL",int(res));return;
++        }
++#endif
+ 	}
+ 
+ 	// Cleanup any finished transfers as they may be
+@@ -2719,9 +3085,11 @@
+ 		++device->frame;
+ 		device->frameIndex = device->frame % device->swapchainCount;
+ 
++#if !defined(__ANDROID__)
+ 		// Get the next swap frame here so that any blocking
+ 		// waiting for the GPU to finish occurs during Present.
+ 		MGVK_PrepareFrame(device);
++#endif
+ 	}
+ }
+ 

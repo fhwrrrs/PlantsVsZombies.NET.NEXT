@@ -316,11 +316,16 @@ namespace Sexy
         {
             if (mDragging)
             {
+#if ANDROID_VULKAN_BRIDGE
+                // Letterbox is not interactive game space. Keep dialog and buttons in the scene.
+                int edgeX1 = 0, edgeX2 = 0, edgeY1 = 0, edgeY2 = 0;
+#else
                 var ss = GlobalStaticVars.gSexyAppBase.mScreenScales;
                 int edgeX1 = (int)(ss.mTransX / ss.mScaleFactor);
                 int edgeX2 = (int)(ss.mWidth / ss.mScaleFactor) - mWidgetManager.mWidth - edgeX1;
                 int edgeY1 = (int)(ss.mTransY / ss.mScaleFactor);
                 int edgeY2 = (int)(ss.mHeight / ss.mScaleFactor) - mWidgetManager.mHeight - edgeY1;
+#endif
                 int num = mX + x - mDragMouseX;
                 int num2 = mY + y - mDragMouseY;
                 if (num < -8 - edgeX1)

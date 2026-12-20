@@ -834,6 +834,24 @@ namespace Sexy
 
         private void HandleGlobalIME(_Touch touch) 
         {
+#if ANDROID_VULKAN_BRIDGE
+            // Android/SDL lays out the native IME. Never mutate a widget from a
+            // delayed pooled task after focus has moved or its dialog is closed.
+            if (mIMEHandler == null) return;
+            var hot=mIMEHotWidget;
+            bool hit=hot!=null&&ReferenceEquals(hot,mFocusWidget)&&
+                     hot.mIMEHotArea.Contains((int)touch.location.x,(int)touch.location.y);
+            if (hit)
+            {
+                if (!mIMEHandler.Enabled) mIMEHandler.StartTextComposition();
+                hot.mIMEEnabled=mIMEHandler.Enabled;
+            }
+            else
+            {
+                mIMEHandler.StopTextComposition();
+                if (hot!=null) hot.mIMEEnabled=false;
+            }
+#else
             if (mIMEHandler.Enabled && (!mIMEHotWidget?.mIMEHotArea.Contains((int)touch.location.x, (int)touch.location.y) ?? false))
             {
                 mIMEHotWidget.Resize(mIMEHotWidget.mX,
@@ -856,6 +874,7 @@ namespace Sexy
                 }
                 );
             }
+#endif
         }
 
         public void TouchEnded(_Touch touch)

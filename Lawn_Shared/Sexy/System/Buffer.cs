@@ -7,6 +7,39 @@ namespace Sexy
 {
     public class Buffer
     {
+        // Board snapshots opt into strict bounds. Other legacy formats are unchanged.
+        internal bool StrictReads { get; set; }
+        internal byte[] GetWrittenBytes() => mData.ToArray();
+
+        // Only the board-save writer opts in. Read paths and other Buffer producers
+        // retain their existing behavior; the wire still uses BitConverter's byte order.
+        private readonly bool mUseBoardScalarWrites;
+        internal static Buffer CreateBoardWriter() => new Buffer(useBoardScalarWrites: true);
+
+        private void ReadField(byte[] data)
+        {
+            if (StrictReads)
+                mData.ReadExactly(data);
+            else
+                mData.Read(data, 0, data.Length);
+        }
+
+        private void CheckAllocation(int bytesPerItem, params int[] dimensions)
+        {
+            if (!StrictReads)
+                return;
+            long limit = (mData.Length - mData.Position) / bytesPerItem;
+            long total = 1;
+            foreach (int dimension in dimensions)
+            {
+                if (dimension < 0 || dimension > mData.Length)
+                    throw new InvalidDataException("Invalid save array size.");
+                if (dimension != 0 && total > limit / dimension)
+                    throw new InvalidDataException("The save does not contain the declared data.");
+                total *= dimension;
+            }
+        }
+
         public byte[] Data
         {
             get
@@ -20,44 +53,13 @@ namespace Sexy
             }
         }
 
-        // Only the standalone Last Stand snapshot opts in; existing readers still use Data above.
-        internal byte[] GetLastStandSnapshotBytes() => mData.ToArray();
-
-        internal void SetLastStandSnapshotInput(byte[] data)
+        public Buffer() : this(useBoardScalarWrites: false)
         {
-            mData.Close();
-            mData = new ExactSnapshotStream(data);
         }
 
-        private sealed class ExactSnapshotStream : MemoryStream
+        private Buffer(bool useBoardScalarWrites)
         {
-            internal ExactSnapshotStream(byte[] data) : base(data, writable: false) { }
-
-            public override int Read(byte[] buffer, int offset, int count)
-            {
-                int result = base.Read(buffer, offset, count);
-                if (result != count)
-                    throw new EndOfStreamException("Incomplete Last Stand snapshot.");
-                return result;
-            }
-
-            public override int ReadByte()
-            {
-                int result = base.ReadByte();
-                if (result < 0)
-                    throw new EndOfStreamException("Incomplete Last Stand snapshot.");
-                return result;
-            }
-        }
-
-        private void CheckLastStandSnapshotSize(long bytes)
-        {
-            if (mData is ExactSnapshotStream && (bytes < 0 || bytes > mData.Length - mData.Position))
-                throw new InvalidDataException("Invalid collection size in Last Stand snapshot.");
-        }
-
-        public Buffer()
-        {
+            mUseBoardScalarWrites = useBoardScalarWrites;
             mDataBitSize = 0;
             mReadBitPos = 0;
             mWriteBitPos = 0;
@@ -155,6 +157,11 @@ namespace Sexy
 
         public void WriteBoolean(bool theBool)
         {
+            if (mUseBoardScalarWrites)
+            {
+                mData.WriteByte(theBool ? (byte)1 : (byte)0);
+                return;
+            }
             byte[] bytes = BitConverter.GetBytes(theBool);
             mData.Write(bytes, 0, bytes.Length);
         }
@@ -185,12 +192,26 @@ namespace Sexy
 
         public void WriteShort(short theShort)
         {
+            if (mUseBoardScalarWrites)
+            {
+                Span<byte> scalar = stackalloc byte[sizeof(short)];
+                BitConverter.TryWriteBytes(scalar, theShort);
+                mData.Write(scalar);
+                return;
+            }
             byte[] bytes = BitConverter.GetBytes(theShort);
             mData.Write(bytes, 0, bytes.Length);
         }
 
         public void WriteLong(int theLong)
         {
+            if (mUseBoardScalarWrites)
+            {
+                Span<byte> scalar = stackalloc byte[sizeof(int)];
+                BitConverter.TryWriteBytes(scalar, theLong);
+                mData.Write(scalar);
+                return;
+            }
             byte[] bytes = BitConverter.GetBytes(theLong);
             mData.Write(bytes, 0, bytes.Length);
         }
@@ -241,12 +262,26 @@ namespace Sexy
 
         public void WriteFloat(float theFloat)
         {
+            if (mUseBoardScalarWrites)
+            {
+                Span<byte> scalar = stackalloc byte[sizeof(float)];
+                BitConverter.TryWriteBytes(scalar, theFloat);
+                mData.Write(scalar);
+                return;
+            }
             byte[] bytes = BitConverter.GetBytes(theFloat);
             mData.Write(bytes, 0, bytes.Length);
         }
 
         public void WriteDouble(double theDouble)
         {
+            if (mUseBoardScalarWrites)
+            {
+                Span<byte> scalar = stackalloc byte[sizeof(double)];
+                BitConverter.TryWriteBytes(scalar, theDouble);
+                mData.Write(scalar);
+                return;
+            }
             byte[] bytes = BitConverter.GetBytes(theDouble);
             mData.Write(bytes, 0, bytes.Length);
         }
@@ -361,7 +396,10 @@ namespace Sexy
 
         public byte ReadByte()
         {
-            return (byte)mData.ReadByte();
+            int value = mData.ReadByte();
+            if (StrictReads && value < 0)
+                throw new EndOfStreamException();
+            return (byte)value;
         }
 
         public int ReadNumBits(int theBits, bool isSigned)
@@ -372,14 +410,14 @@ namespace Sexy
         public bool ReadBoolean()
         {
             byte[] array = new byte[1];
-            mData.Read(array, 0, array.Length);
+            ReadField(array);
             return BitConverter.ToBoolean(array, 0);
         }
 
         public bool[] ReadBooleanArray()
         {
             int num = ReadLong();
-            CheckLastStandSnapshotSize(num);
+            CheckAllocation(1, num);
             bool[] array = new bool[num];
             for (int i = 0; i < num; i++)
             {
@@ -392,7 +430,7 @@ namespace Sexy
         {
             int num = ReadLong();
             int num2 = ReadLong();
-            CheckLastStandSnapshotSize((long)num * num2);
+            CheckAllocation(1, num, num2);
             bool[,] array = new bool[num, num2];
             for (int i = 0; i < num; i++)
             {
@@ -407,21 +445,21 @@ namespace Sexy
         public short ReadShort()
         {
             byte[] array = new byte[2];
-            mData.Read(array, 0, array.Length);
+            ReadField(array);
             return BitConverter.ToInt16(array, 0);
         }
 
         public int ReadLong()
         {
             byte[] array = new byte[4];
-            mData.Read(array, 0, array.Length);
+            ReadField(array);
             return BitConverter.ToInt32(array, 0);
         }
 
         public int[] ReadLongArray()
         {
             int num = ReadLong();
-            CheckLastStandSnapshotSize((long)num * 4);
+            CheckAllocation(4, num);
             int[] array = new int[num];
             for (int i = 0; i < num; i++)
             {
@@ -434,8 +472,7 @@ namespace Sexy
         {
             int num = ReadLong();
             int num2 = ReadLong();
-            if (mData is ExactSnapshotStream)
-                CheckLastStandSnapshotSize(checked((long)num * num2 * 4));
+            CheckAllocation(4, num, num2);
             int[,] array = new int[num, num2];
             for (int i = 0; i < num; i++)
             {
@@ -452,8 +489,7 @@ namespace Sexy
             int num = ReadLong();
             int num2 = ReadLong();
             int num3 = ReadLong();
-            if (mData is ExactSnapshotStream)
-                CheckLastStandSnapshotSize(checked((long)num * num2 * num3 * 4));
+            CheckAllocation(4, num, num2, num3);
             int[,,] array = new int[num, num2, num3];
             for (int i = 0; i < num; i++)
             {
@@ -471,30 +507,30 @@ namespace Sexy
         public float ReadFloat()
         {
             byte[] array = new byte[4];
-            mData.Read(array, 0, 4);
+            ReadField(array);
             return BitConverter.ToSingle(array, 0);
         }
 
         public double ReadDouble()
         {
             byte[] array = new byte[8];
-            mData.Read(array, 0, 8);
+            ReadField(array);
             return BitConverter.ToDouble(array, 0);
         }
 
         public string ReadString()
         {
             int num = ReadLong();
-            CheckLastStandSnapshotSize(num);
+            CheckAllocation(1, num);
             byte[] array = new byte[num];
-            mData.Read(array, 0, num);
+            ReadField(array);
             return encoding.GetString(array, 0, num);
         }
 
         public string[] ReadStringArray()
         {
             int num = ReadLong();
-            CheckLastStandSnapshotSize((long)num * 4);
+            CheckAllocation(4, num);
             string[] array = new string[num];
             for (int i = 0; i < num; i++)
             {

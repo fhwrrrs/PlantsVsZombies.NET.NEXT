@@ -114,12 +114,12 @@ namespace Sexy
 
         private void Main_Exiting(object sender, ExitingEventArgs e)
         {
-            GlobalStaticVars.gSexyAppBase.AppExit();
+            GlobalStaticVars.gSexyAppBase?.AppExit();
         }
 
         internal string FetchApplicationStoragePath()
         {
-            return applicationStoragePath ?? AppContext.BaseDirectory;
+            return applicationStoragePath;
         }
 
 #if LAWNMOD
@@ -169,11 +169,17 @@ namespace Sexy
             };
         }
 
-        protected override void OnExiting(object sender, ExitingEventArgs args) 
+        protected override void OnExiting(object sender, ExitingEventArgs args)
         {
+            if (GlobalStaticVars.gLawnApp is LawnApp app && !app.PrepareBoardSaveForWindowExit())
+            {
+                args.Cancel = true;
+                return;
+            }
 #if LAWNMOD
             LawnMod.IronPyInteractive.Stop();
 #endif
+            base.OnExiting(sender, args);
         }
 
         protected override void LoadContent()
@@ -514,7 +520,8 @@ namespace Sexy
 
         private WidgetManager mWidgetManager;
 
-        public string applicationStoragePath => mGameConfig.mStoragePath is not null ? Environment.ExpandEnvironmentVariables(mGameConfig.mStoragePath) : null;
+        internal string mResolvedStoragePath;
+        public string applicationStoragePath => mResolvedStoragePath ?? AppContext.BaseDirectory;
 
         public int ironPythonPort => mGameConfig.mIronpythonPort ?? 8080;
 
