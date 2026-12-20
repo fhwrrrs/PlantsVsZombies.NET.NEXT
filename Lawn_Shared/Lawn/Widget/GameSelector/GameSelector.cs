@@ -72,8 +72,10 @@ namespace Lawn
             //mUserButton.mColors[1] = new SexyColor(200, 200, 255);
             //mUserButton.Resize(Constants.MAIN_MENU_ORIGIN_X + (int)Constants.InvertAndScale(20f), (int)Constants.InvertAndScale(90f), (int)Constants.InvertAndScale(120f), (int)Constants.InvertAndScale(30f));
             float limboBtnOffset = 190;
-            mChallengePageSurvivalButton = GameButton.MakeButton((int)GameSelectorButtons.ChallengePageSurvival, this, "[GAMESELECTOR_SURVIVAL]");
-            mChallengePageSurvivalButton.Resize(Constants.QUICKPLAY_ORIGIN_X + (int)Constants.InvertAndScale(20f), (int)Constants.InvertAndScale(limboBtnOffset), (int)Constants.InvertAndScale(100f), (int)Constants.InvertAndScale(30f));
+            mChallengePageSurvivalButton = GameButton.MakeButton((int)GameSelectorButtons.ChallengePageSurvival, this, "[PICK_AREA]");
+            mChallengePageSurvivalButton.Resize(Constants.QUICKPLAY_ORIGIN_X + 58, Constants.BOARD_HEIGHT - 64, 154, 36);
+            mChallengePageSurvivalButton.SetVisible(false);
+            mChallengePageSurvivalButton.SetDisabled(true);
             mChallengePageLimboButton = GameButton.MakeButton((int)GameSelectorButtons.ChallengePageLimbo, this, "[GAMESELECTOR_LIMBO]");
             mChallengePageLimboButton.Resize(Constants.QUICKPLAY_ORIGIN_X + (int)Constants.InvertAndScale(20f), (int)Constants.InvertAndScale(limboBtnOffset + 30f), (int)Constants.InvertAndScale(100f), (int)Constants.InvertAndScale(30f));
 
@@ -114,9 +116,9 @@ namespace Lawn
             AddWidget(mZenGardenButton);
             AddWidget(mAchievementsButton);
 
+            AddWidget(mChallengePageSurvivalButton);
             if (mApp.mPlayerInfo != null && mApp.mDebugKeysEnabled)
             {
-                AddWidget(mChallengePageSurvivalButton);
                 AddWidget(mChallengePageLimboButton);
             }
 
@@ -593,6 +595,10 @@ namespace Lawn
                     (theId != (int)GameSelectorButtons.MiniGames && mQuickplayLocked))
                     return;
             }
+            if (theId == (int)GameSelectorButtons.ChallengePageSurvival &&
+                (state != GameSelectorScreenState.QuickPlay || !CanOpenSurvivalPage()))
+                return;
+
             state = GameSelector.GameSelectorScreenState.Main;
             switch ((GameSelectorButtons)theId)
             {
@@ -860,9 +866,20 @@ namespace Lawn
             RefreshMoreWaysNavigation();
         }
 
+        private bool CanOpenSurvivalPage()
+        {
+            // Only the existing Survival page is restored here. It owns the
+            // original per-mode trophy locks (including all ten for Pool Endless).
+            return mApp.mPlayerInfo != null && (mApp.mDebugKeysEnabled ||
+                (mApp.HasFinishedAdventure() && !mApp.IsTrialStageLocked() && !mApp.IsIceDemo()));
+        }
+
         private void RefreshMoreWaysNavigation()
         {
             bool hasProfile = mApp.mPlayerInfo != null;
+            bool survival = CanOpenSurvivalPage();
+            mChallengePageSurvivalButton.SetVisible(survival);
+            mChallengePageSurvivalButton.SetDisabled(!survival);
             bool games = !mQuickplayLocked;
             bool puzzles = games;
             mMiniGamesButton.SetVisible(hasProfile);

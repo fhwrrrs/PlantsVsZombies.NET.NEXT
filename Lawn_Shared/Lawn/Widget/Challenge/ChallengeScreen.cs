@@ -17,12 +17,19 @@ namespace Lawn
             mUnlockStateCounter = 0;
             mLockShakeX = 0f;
             mLockShakeY = 0f;
-            mBackButton = GameButton.MakeNewButton(100, this, "[BACK_TO_MENU]", null, AtlasResources.IMAGE_SEEDCHOOSER_BUTTON2, AtlasResources.IMAGE_SEEDCHOOSER_BUTTON2_GLOW, AtlasResources.IMAGE_SEEDCHOOSER_BUTTON2_GLOW);
-            mBackButton.Resize(18, 366, 111, 26);
-            mBackButton.mTextDownOffsetX = 1;
-            mBackButton.mTextDownOffsetY = 1;
-            mBackButton.mColors[0] = new SexyColor(42, 42, 90);
-            mBackButton.mColors[1] = new SexyColor(42, 42, 90);
+            if (thePage == ChallengePage.Survival)
+            {
+                mBackButton = GameButton.MakeButton(100, this, "[BACK_TO_MENU]");
+                mBackButton.Resize(24, 424, 174, 36);
+            }
+            else
+            {
+                var back = GameButton.MakeNewButton(100, this, "[BACK_TO_MENU]", null, AtlasResources.IMAGE_SEEDCHOOSER_BUTTON2, AtlasResources.IMAGE_SEEDCHOOSER_BUTTON2_GLOW, AtlasResources.IMAGE_SEEDCHOOSER_BUTTON2_GLOW);
+                back.Resize(18, 366, 111, 26);
+                back.mTextDownOffsetX = back.mTextDownOffsetY = 1;
+                back.mColors[0] = back.mColors[1] = new SexyColor(42, 42, 90);
+                mBackButton = back;
+            }
             mChallengeScreenWidget = new ChallengeScreenWidget(mApp);
             mChallengeScreenWidget.Resize(base.M(0), base.M1(0), base.M2(800), base.M3(415));
             mScrollWidget = new ScrollWidget();
@@ -66,7 +73,10 @@ namespace Lawn
                 }
                 else
                 {
-                    mChallengeButton[j].Resize(base.S(38 + challengeDefinition.mCol * 155), base.S(125 + challengeDefinition.mRow * 145), base.S(104), base.S(115));
+                    // All Survival cards, including the third-row Pool card, fit
+                    // on the logical 800×480 display with their full hit areas.
+                    mChallengeButton[j].Resize(30 + challengeDefinition.mCol * 148,
+                        8 + challengeDefinition.mRow * 112, 132, 104);
                 }
                 if (MoreTrophiesNeeded(j) != 0)
                 {
@@ -571,7 +581,7 @@ namespace Lawn
             new ChallengeDefinition(GameMode.Intro, 10, ChallengePage.Limbo, 2, 3, "Intro")
         };
 
-        public NewLawnButton mBackButton;
+        public DialogButton mBackButton;
 
         public ButtonWidget[] mPageButton = new ButtonWidget[(int)ChallengePage.MaxChallengePages];
 

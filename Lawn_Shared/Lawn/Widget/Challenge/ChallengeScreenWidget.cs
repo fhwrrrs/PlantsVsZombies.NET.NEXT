@@ -28,6 +28,11 @@ namespace Lawn
                 ButtonWidget buttonWidget = mApp.mChallengeScreen.mChallengeButton[i];
                 if (buttonWidget.mVisible)
                 {
+                    if (challengeDefinition.mPage == ChallengePage.Survival)
+                    {
+                        DrawSurvivalCard(g, challengeDefinition, buttonWidget);
+                        continue;
+                    }
                     int num = buttonWidget.mX;
                     int num2 = buttonWidget.mY;
                     if (buttonWidget.mIsDown)
@@ -141,6 +146,41 @@ namespace Lawn
                 }
             }
             g.EndHardwareClip();
+        }
+
+        private void DrawSurvivalCard(Graphics g, ChallengeDefinition definition, ButtonWidget button)
+        {
+            int x = button.mX, y = button.mY + (button.mIsDown ? 1 : 0);
+            var image = definition.mCol switch
+            {
+                0 => AtlasResources.IMAGE_QUICKPLAY_BACKGROUND1_THUMB,
+                1 => AtlasResources.IMAGE_QUICKPLAY_BACKGROUND2_THUMB,
+                2 => AtlasResources.IMAGE_QUICKPLAY_BACKGROUND3_THUMB,
+                3 => AtlasResources.IMAGE_QUICKPLAY_BACKGROUND4_THUMB,
+                _ => AtlasResources.IMAGE_QUICKPLAY_BACKGROUND5_THUMB,
+            };
+            bool locked = button.mDisabled;
+            int w = button.mWidth;
+            g.SetColorizeImages(locked);
+            if (locked) g.SetColor(new SexyColor(122, 122, 122));
+            g.DrawImage(image, new TRect(x + 8, y + 7, w - 16, 67),
+                new TRect(0, 0, image.mWidth, image.mHeight));
+            g.SetColorizeImages(false);
+            var frame = AtlasResources.IMAGE_MINI_GAME_FRAME;
+            g.DrawImage(frame, new TRect(x, y, w, 81), new TRect(0, 0, frame.mWidth, frame.mHeight));
+            if (locked)
+            {
+                var padlock = AtlasResources.IMAGE_LOCK_BIG;
+                g.DrawImage(padlock, new TRect(x + w / 2 - 15, y + 25, 30, 34),
+                    new TRect(0, 0, padlock.mWidth, padlock.mHeight));
+            }
+            else if (mApp.HasBeatenChallenge(definition.mChallengeMode))
+            {
+                g.DrawImage(AtlasResources.IMAGE_MINIGAME_TROPHY, x + 7, y + 6);
+            }
+            var colour = button.mIsOver && !locked ? new SexyColor(132, 38, 24) : new SexyColor(42, 42, 90);
+            TodCommon.TodDrawString(g, definition.mChallengeName, x + w / 2, y + 98,
+                Resources.FONT_BRIANNETOD12, colour, w - 4, DrawStringJustification.Center);
         }
 
         public LawnApp mApp;
