@@ -3979,6 +3979,65 @@ namespace Lawn
             return Math.Max(PixelToGridY(theX2, theY), 0);
         }
 
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+        // Only the stock Android Vulkan program excludes the scripting/mod loader.
+        // The public List/field are intentionally unchanged; other builds must scan.
+        private const int FactionCensusThreshold = 32;
+        private int factionScanDepth;
+        private int factionScanThread;
+        // 0: unexamined, 1: hostile present, 2: controlled present, 3: mixed or uncertain.
+        private int factionPresence;
+
+        private void BeginStockFactionScan(int count)
+        {
+            if (factionScanDepth++ == 0)
+            {
+                factionScanThread = count >= FactionCensusThreshold ? Environment.CurrentManagedThreadId : 0;
+                factionPresence = 0;
+            }
+            else
+            {
+                factionPresence = 3;
+            }
+        }
+
+        private void EndStockFactionScan()
+        {
+            if (--factionScanDepth == 0)
+            {
+                factionScanThread = 0;
+                factionPresence = 0;
+            }
+        }
+
+        internal void InvalidateStockFactionScan()
+        {
+            if (factionScanDepth != 0)
+                factionPresence = 3;
+        }
+
+        internal bool StockProvesNoOppositeFaction(bool controlled)
+        {
+            if (factionScanThread == 0 || factionScanThread != Environment.CurrentManagedThreadId)
+                return false;
+            int presence = factionPresence;
+            if (presence == 0)
+            {
+                var zombies = mZombies;
+                for (int i = 0, count = zombies.Count; i < count; i++)
+                {
+                    Zombie zombie = zombies[i];
+                    presence |= zombie == null ? 3 : zombie.mMindControlled ? 2 : 1;
+                    if (presence == 3)
+                        break;
+                }
+                // An empty or uncertain census keeps the original selection route.
+                factionPresence = presence = presence == 0 ? 3 : presence;
+            }
+            return presence == (controlled ? 2 : 1);
+        }
+#endif
+
         public void UpdateGameObjects()//3update
         {
             int count = mPlants.Count;
@@ -3991,14 +4050,26 @@ namespace Lawn
                 }
             }
             count = mZombies.Count;
-            for (int j = 0; j < count; j++)
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            BeginStockFactionScan(count);
+            try
             {
-                Zombie zombie = mZombies[j];
-                if (!zombie.mDead)
+#endif
+                for (int j = 0; j < count; j++)
                 {
-                    zombie.Update();
+                    Zombie zombie = mZombies[j];
+                    if (!zombie.mDead)
+                    {
+                        zombie.Update();
+                    }
                 }
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
             }
+            finally
+            {
+                EndStockFactionScan();
+            }
+#endif
             count = mProjectiles.Count;
             for (int k = 0; k < count; k++)
             {
@@ -6123,6 +6194,9 @@ namespace Lawn
 
         public void AddToZombieList(Zombie aZombie)
         {
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            InvalidateStockFactionScan();
+#endif
             mZombies.Add(aZombie);
             if (aZombie.mZombieType == ZombieType.Boss)
             {
@@ -6139,6 +6213,9 @@ namespace Lawn
 
         public void AddToZombieList(Zombie aZombie, int row)
         {
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            InvalidateStockFactionScan();
+#endif
             mZombies.Add(aZombie);
             List<Zombie> zombiesInRow = GetZombiesInRow(row);
             zombiesInRow.Add(aZombie);

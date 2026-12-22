@@ -280,8 +280,72 @@ namespace Sexy.TodLib
             }
         }
 
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+        // The stock sprite draw path only needs local numeric values and the source image.
+        // Preserve the complete transform on special tracks and all mod-capable builds.
+        private bool CanBuildDrawImageValues(int trackIndex, ReanimatorTrackInstance instance)
+        {
+            return mInterpolate&&instance.mBlendCounter==0&&instance.mAttachmentID is null&&
+                instance.mImageOverride is null&&instance.mShakeOverride==0f&&instance.mShakeX==0f&&
+                instance.mShakeY==0f&&!instance.mIgnoreClipRect&&mFilterEffect==FilterEffectType.None&&
+                !mEnableExtraAdditiveDraw&&!mEnableExtraOverlayDraw&&mDefinition.mTracks[trackIndex].mName!="fullscreen";
+        }
+
+        private struct DrawImageValues
+        {
+            internal Image Image;
+            internal float Frame, Alpha, TransX, TransY, ScaleX, ScaleY, SkewXCos, SkewXSin, SkewYCos, SkewYSin;
+        }
+
+        private bool TryBuildDrawImageValues(int trackIndex, ReanimatorTrackInstance instance, out DrawImageValues pose)
+        {
+            pose=default;
+            if(!CanBuildDrawImageValues(trackIndex,instance))return false;
+            GetFrameTime(out var time);
+            var transforms=mDefinition.mTracks[trackIndex].mTransforms;
+            var before=transforms[time.mAnimFrameBeforeInt];
+            var after=transforms[time.mAnimFrameAfterInt];
+            float f=time.mFraction;
+            if(before.mImage is null||before.mFont is not null||!string.IsNullOrEmpty(before.mText)||
+                !float.IsFinite(before.mFrame)||before.mFrame<0f||
+                (after.mFrame==-1f&&f>0f&&instance.mTruncateDisappearingFrames))return false;
+            pose=new DrawImageValues {
+                Image=before.mImage,Frame=before.mFrame,
+                Alpha=before.mAlpha+f*(after.mAlpha-before.mAlpha),
+                TransX=before.mTransX+f*(after.mTransX-before.mTransX),
+                TransY=before.mTransY+f*(after.mTransY-before.mTransY),
+                ScaleX=before.mScaleX+f*(after.mScaleX-before.mScaleX),
+                ScaleY=before.mScaleY+f*(after.mScaleY-before.mScaleY),
+                SkewXCos=before.mSkewXCos+f*(after.mSkewXCos-before.mSkewXCos),
+                SkewXSin=before.mSkewXSin+f*(after.mSkewXSin-before.mSkewXSin),
+                SkewYCos=before.mSkewYCos+f*(after.mSkewYCos-before.mSkewYCos),
+                SkewYSin=before.mSkewYSin+f*(after.mSkewYSin-before.mSkewYSin)
+            };
+            return true;
+        }
+
+#endif
+
         private bool DrawTrack(Graphics g, int theTrackIndex, int theRenderGroup, bool isHardwareClipRequired)
         {
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            var reanimatorTrackInstance = mTrackInstances[theTrackIndex];
+            ReanimatorTransform reanimatorTransform = null;
+            bool hasValues = TryBuildDrawImageValues(theTrackIndex, reanimatorTrackInstance, out var pose);
+            if (!hasValues)
+            {
+                GetCurrentTransform(theTrackIndex, out reanimatorTransform, true);
+                if (reanimatorTransform is null)
+                    return false;
+            }
+            float frame = hasValues ? pose.Frame : reanimatorTransform.mFrame;
+            if (frame < 0f)
+            {
+                reanimatorTransform?.PrepareForReuse();
+                return false;
+            }
+            int i = (int)(frame + 0.5f);
+#else
             ReanimatorTransform reanimatorTransform;
             GetCurrentTransform(theTrackIndex, out reanimatorTransform, true);
             if (reanimatorTransform == null)
@@ -295,6 +359,7 @@ namespace Sexy.TodLib
             }
             int i = (int)(reanimatorTransform.mFrame + 0.5f);
             ReanimatorTrackInstance reanimatorTrackInstance = mTrackInstances[theTrackIndex];
+#endif
             SexyColor trackColor = reanimatorTrackInstance.mTrackColor;
             if (!reanimatorTrackInstance.mIgnoreColorOverride)
             {
@@ -310,10 +375,18 @@ namespace Sexy.TodLib
                 trackColor.Color.B = (byte)(g.mColor.B * trackColor.mBlue / 255f);
                 trackColor.Color.A = (byte)(g.mColor.A * trackColor.mAlpha / 255f);
             }
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            int num = TodCommon.ClampInt((int)((hasValues ? pose.Alpha : reanimatorTransform.mAlpha) * trackColor.mAlpha + 0.5f), 0, 255);
+#else
             int num = TodCommon.ClampInt((int)(reanimatorTransform.mAlpha * trackColor.mAlpha + 0.5f), 0, 255);
+#endif
             if (num <= 0)
             {
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+                reanimatorTransform?.PrepareForReuse();
+#else
                 reanimatorTransform.PrepareForReuse();
+#endif
                 return false;
             }
             trackColor.mAlpha = num;
@@ -326,7 +399,11 @@ namespace Sexy.TodLib
             {
                 theColor = default(SexyColor);
             }
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            Image image = hasValues ? pose.Image : reanimatorTransform.mImage;
+#else
             Image image = reanimatorTransform.mImage;
+#endif
             ReanimAtlasImage reanimAtlasImage = null;
             if (mDefinition.mReanimAtlas != null && image != null)
             {
@@ -350,7 +427,11 @@ namespace Sexy.TodLib
                 num2 = num4 * 0.5f;
                 num3 = num5 * 0.5f;
             }
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            else if (!hasValues && reanimatorTransform.mFont != null && !string.IsNullOrEmpty(reanimatorTransform.mText))
+#else
             else if (reanimatorTransform.mFont != null && !string.IsNullOrEmpty(reanimatorTransform.mText))
+#endif
             {
                 float num6 = reanimatorTransform.mFont.StringWidth(reanimatorTransform.mText);
                 num2 = -num6 * 0.5f;
@@ -360,7 +441,11 @@ namespace Sexy.TodLib
             {
                 if (!(mDefinition.mTracks[theTrackIndex].mName == "fullscreen"))
                 {
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+                    reanimatorTransform?.PrepareForReuse();
+#else
                     reanimatorTransform.PrepareForReuse();
+#endif
                     return false;
                 }
                 flag = true;
@@ -372,12 +457,27 @@ namespace Sexy.TodLib
                 trect = new TRect(0, 0, 800, 600);
                 Reanimation.didClipIgnore = true;
             }
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            float num7 = (hasValues ? pose.SkewXCos : reanimatorTransform.mSkewXCos) * (hasValues ? pose.ScaleX : reanimatorTransform.mScaleX);
+            float num8 = -(hasValues ? pose.SkewXSin : reanimatorTransform.mSkewXSin) * (hasValues ? pose.ScaleX : reanimatorTransform.mScaleX);
+#else
             float num7 = reanimatorTransform.mSkewXCos * reanimatorTransform.mScaleX;
             float num8 = -reanimatorTransform.mSkewXSin * reanimatorTransform.mScaleX;
+#endif
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            float num9 = (hasValues ? pose.SkewYSin : reanimatorTransform.mSkewYSin) * (hasValues ? pose.ScaleY : reanimatorTransform.mScaleY);
+            float num10 = (hasValues ? pose.SkewYCos : reanimatorTransform.mSkewYCos) * (hasValues ? pose.ScaleY : reanimatorTransform.mScaleY);
+#else
             float num9 = reanimatorTransform.mSkewYSin * reanimatorTransform.mScaleY;
             float num10 = reanimatorTransform.mSkewYCos * reanimatorTransform.mScaleY;
+#endif
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            float num11 = num7 * num2 + num9 * num3 + (hasValues ? pose.TransX : reanimatorTransform.mTransX);
+            float num12 = num8 * num2 + num10 * num3 + (hasValues ? pose.TransY : reanimatorTransform.mTransY);
+#else
             float num11 = num7 * num2 + num9 * num3 + reanimatorTransform.mTransX;
             float num12 = num8 * num2 + num10 * num3 + reanimatorTransform.mTransY;
+#endif
             Reanimation.tempMatrix = new Matrix
             {
                 M11 = num7 * mOverlayMatrix.mMatrix.M11 + num8 * mOverlayMatrix.mMatrix.M21,
@@ -429,7 +529,11 @@ namespace Sexy.TodLib
                     }
                     TodCommon.OffsetForGraphicsTranslation = true;
                 }
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+                else if (!hasValues && reanimatorTransform.mFont != null && !string.IsNullOrEmpty(reanimatorTransform.mText))
+#else
                 else if (reanimatorTransform.mFont != null && !string.IsNullOrEmpty(reanimatorTransform.mText))
+#endif
                 {
                     TodCommon.TodDrawStringMatrix(g, reanimatorTransform.mFont, Reanimation.tempMatrix, reanimatorTransform.mText, trackColor);
                     if (mEnableExtraAdditiveDraw)
@@ -448,7 +552,11 @@ namespace Sexy.TodLib
                     g.SetColor(color);
                 }
             }
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            reanimatorTransform?.PrepareForReuse();
+#else
             reanimatorTransform.PrepareForReuse();
+#endif
             return true;
         }
 

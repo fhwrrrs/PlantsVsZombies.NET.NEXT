@@ -96,6 +96,9 @@ namespace Lawn
             mButteredCounter = 0;
             mIceTrapCounter = 0;
             mMindControlled = false;
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            mBoard?.InvalidateStockFactionScan();
+#endif
             mBlowingAway = false;
             mHasHead = false;
             mHasArm = false;
@@ -186,6 +189,9 @@ namespace Lawn
             mIceTrapCounter = 0;
             mButteredCounter = 0;
             mMindControlled = false;
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            mBoard?.InvalidateStockFactionScan();
+#endif
             mBlowingAway = false;
             mHasHead = true;
             mHasArm = true;
@@ -1272,6 +1278,9 @@ namespace Lawn
             mJustGotShotCounter = b.ReadLong();
             mLastPortalX = b.ReadLong();
             mMindControlled = b.ReadBoolean();
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            mBoard?.InvalidateStockFactionScan();
+#endif
             mOnHighGround = b.ReadBoolean();
             mOrginalAnimRate = b.ReadFloat();
             mParticleOffsetX = b.ReadLong();
@@ -4241,6 +4250,9 @@ namespace Lawn
             aZombie.mRelatedZombieID = mBoard.ZombieGetID(this);
             aZombie.SetAnimRate(0f);
             aZombie.mMindControlled = mMindControlled;
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            aZombie.mBoard?.InvalidateStockFactionScan();
+#endif
             int aParticleX = (int)aZombie.mPosX + 60;
             int aParticleY = (int)aZombie.mPosY + 110;
             if (aZombie.IsOnHighGround())
@@ -6197,6 +6209,9 @@ namespace Lawn
         {
             mApp.PlaySample(Resources.SOUND_MINDCONTROLLED);
             mMindControlled = true;
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            mBoard?.InvalidateStockFactionScan();
+#endif
             mLastPortalX = -1;
             if (mZombieType == ZombieType.Dancer)
             {
@@ -7028,6 +7043,10 @@ namespace Lawn
                 return null;
             }
             TRect aAttackRect = GetZombieAttackRect();
+#if ANDROID_VULKAN_BRIDGE && !LAWNMOD
+            if (mBoard.StockProvesNoOppositeFaction(mMindControlled))
+                return null;
+#endif
             int count = mBoard.mZombies.Count;
             for (int i = 0; i < count; i++)
             {
