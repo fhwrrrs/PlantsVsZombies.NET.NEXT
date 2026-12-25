@@ -357,3 +357,6 @@ Contents
 # Local opt-in Vulkan build outputs (never commit artifacts or game Content).
 /artifacts/android-vulkan/
 /Lawn_PCVK/Content/
+
+# Optional locally built desktop Vulkan renderer (never distribute by staging this directory).
+/artifacts/desktop-vulkan/

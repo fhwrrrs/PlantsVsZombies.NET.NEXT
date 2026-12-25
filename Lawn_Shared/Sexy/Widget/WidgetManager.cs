@@ -454,6 +454,9 @@ namespace Sexy
                     new3.SetFastStretch(!flag);
                     new3.SetLinearBlend(flag);
                     new3.Translate(linkedListNode.Value.mX, linkedListNode.Value.mY);
+#if DESKTOP_VULKAN
+                    using var temporalWidget=TemporalGeometry.EnterWidget(linkedListNode.Value);
+#endif
                     linkedListNode.Value.DrawAll(theFlags, new3);
                     result = true;
                     new3.PrepareForReuse();

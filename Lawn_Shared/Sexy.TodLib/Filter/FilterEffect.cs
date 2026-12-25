@@ -53,7 +53,7 @@ namespace Sexy.TodLib
             lock (ResourceManager.DrawLocker)
             {
                 GraphicsDevice graphicsDevice = GlobalStaticVars.g.GraphicsDevice;
-#if ANDROID_VULKAN_BRIDGE
+#if ANDROID_VULKAN_BRIDGE || (DESKTOP_VULKAN)
                 var originalTargets = graphicsDevice.GetRenderTargets();
                 var originalViewport = graphicsDevice.Viewport;
                 var originalScissor = graphicsDevice.ScissorRectangle;
@@ -69,7 +69,7 @@ namespace Sexy.TodLib
                 //spriteBatch.Begin(SpriteSortMode.Immediate, imageLoadBlendAlpha);
                 //spriteBatch.Draw(theTexture, theTexture.Bounds, Color.White);
                 //spriteBatch.End();
-#if ANDROID_VULKAN_BRIDGE
+#if ANDROID_VULKAN_BRIDGE || (DESKTOP_VULKAN)
                 }
                 finally
                 {

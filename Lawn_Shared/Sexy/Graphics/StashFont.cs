@@ -354,6 +354,10 @@ namespace Sexy
                     position.X -= effectAmount;
                 }
                 position.Y -= GetDescent();
+                #if DESKTOP_VULKAN
+                if(TemporalGeometry.Active) fontbase.DrawText(TemporalGlyphRenderer.For(Graphics.spriteBatch), theString, position, theColor, 0f, Vector2.Zero, scale, effect: effect, layerDepth: 1f - layer / (float)mFonts.Count, effectAmount: effectAmount);
+                else
+#endif
                 fontbase.DrawText(Graphics.spriteBatch, theString, position, theColor, 0f, Vector2.Zero, scale, effect: effect, layerDepth: 1f - layer / (float)mFonts.Count, effectAmount: effectAmount);
             }
             /*else if (mFonts[layer] is SpriteFont font)
@@ -371,6 +375,9 @@ namespace Sexy
                         {
                             Vector2 position = value2 + mCharOffsets[theString[i]] * mScaleX * FrameworkConstants.Font_Scale;
                             g.HardwareClip();
+#if DESKTOP_VULKAN
+                            TemporalGeometry.UnknownPrimitivePath();
+#endif
                             Graphics.spriteBatch.DrawString(font, drawStringBuilder, position, theColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 1f - layer / (float)mFonts.Count);
 
                             g.EndHardwareClip();
@@ -418,7 +425,11 @@ namespace Sexy
                             position.X -= effectAmount;
                         }
                         position.Y -= GetDescent();
-                        fontbase.DrawText(Graphics.spriteBatch, theString, position, theColor, 0f, Vector2.Zero, scale, effect: effect, layerDepth: 1f - i / (float)mFonts.Count, effectAmount: effectAmount);
+                        #if DESKTOP_VULKAN
+                if(TemporalGeometry.Active) fontbase.DrawText(TemporalGlyphRenderer.For(Graphics.spriteBatch), theString, position, theColor, 0f, Vector2.Zero, scale, effect: effect, layerDepth: 1f - i / (float)mFonts.Count, effectAmount: effectAmount);
+                else
+#endif
+                fontbase.DrawText(Graphics.spriteBatch, theString, position, theColor, 0f, Vector2.Zero, scale, effect: effect, layerDepth: 1f - i / (float)mFonts.Count, effectAmount: effectAmount);
                     }
                     /*else if (mFonts[i] is SpriteFont font)
                     {
@@ -435,6 +446,9 @@ namespace Sexy
                                 {
                                     Vector2 position = value2 + mCharOffsets[theString[j]] * mScaleX * FrameworkConstants.Font_Scale;
 
+#if DESKTOP_VULKAN
+                                    TemporalGeometry.UnknownPrimitivePath();
+#endif
                                     Graphics.spriteBatch.DrawString(font, drawStringBuilder, position, theColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 1f - i / (float)mFonts.Count);
 
                                     value2.X += StringWidth(drawStringBuilder) - characterOffsetMagic;

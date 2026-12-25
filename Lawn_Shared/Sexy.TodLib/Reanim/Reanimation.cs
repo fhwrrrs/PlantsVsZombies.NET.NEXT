@@ -6,6 +6,10 @@ namespace Sexy.TodLib
 {
     public/*internal*/ class Reanimation
     {
+#if DESKTOP_VULKAN
+        private static long nextTemporalGeneration;
+        internal long TemporalGeneration {get;private set;}
+#endif
         public override string ToString()
         {
             return mReanimationType.ToString();
@@ -47,6 +51,9 @@ namespace Sexy.TodLib
 
         protected void Reset()
         {
+#if DESKTOP_VULKAN
+            TemporalGeneration=System.Threading.Interlocked.Increment(ref nextTemporalGeneration);
+#endif
             for (int i = 0; i < mTrackInstances.Length; i++)
             {
                 if (mTrackInstances[i] != null)
@@ -328,6 +335,9 @@ namespace Sexy.TodLib
 
         private bool DrawTrack(Graphics g, int theTrackIndex, int theRenderGroup, bool isHardwareClipRequired)
         {
+#if DESKTOP_VULKAN
+            using var temporalTrack=TemporalGeometry.Track(this,theTrackIndex,theRenderGroup);
+#endif
 #if ANDROID_VULKAN_BRIDGE && !LAWNMOD
             var reanimatorTrackInstance = mTrackInstances[theTrackIndex];
             ReanimatorTransform reanimatorTransform = null;

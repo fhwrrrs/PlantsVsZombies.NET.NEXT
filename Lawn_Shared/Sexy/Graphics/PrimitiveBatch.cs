@@ -162,6 +162,9 @@ namespace Sexy
             indices[positionInIndexBuffer++] = num4;
             indices[positionInIndexBuffer++] = num3;
             primitiveCount += 2;
+#if DESKTOP_VULKAN
+            TemporalGeometry.Quad(device,img.Texture,texturedVertices,num,num2,num3,num4);
+#endif
         }
 
         public void Dispose()
@@ -242,11 +245,18 @@ namespace Sexy
                     indices[positionInIndexBuffer++] = (short)(positionInBuffer - 1);
                 }
                 primitiveCount++;
+#if DESKTOP_VULKAN
+                if(texture!=null)TemporalGeometry.Tri(device,texture.Texture,texturedVertices,positionInBuffer-3,positionInBuffer-2,positionInBuffer-1);
+                else TemporalGeometry.UnknownPrimitivePath();
+#endif
             }
         }
 
         public void AddVertex(Vector2 vertex, Color color)
         {
+#if DESKTOP_VULKAN
+            TemporalGeometry.UnknownPrimitivePath();
+#endif
             if (!hasBegun)
             {
                 throw new InvalidOperationException("Begin must be called before AddVertex can be called.");

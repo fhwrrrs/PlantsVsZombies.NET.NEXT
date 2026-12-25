@@ -2275,6 +2275,11 @@ namespace Lawn
 
         public void DrawStormNight(Graphics g)
         {
+#if DESKTOP_VULKAN
+            // Full-frame flash and redraw of UI are late screen overlays, never
+            // an invented motion layer. Actual overlap checks still apply.
+            using var flash = TemporalGeometry.EnterWeatherOverlay(mBoard);
+#endif
             if (mChallengeState == ChallengeState.StormFlash1 && mChallengeStateCounter < 300)
             {
                 if (mChallengeStateCounter > GameConstants.STORM_FLASH_TIME)
@@ -4784,6 +4789,10 @@ namespace Lawn
                 {
                     int theX = num2 + i * 100 + num;
                     int theY = num3 + j * 100;
+#if DESKTOP_VULKAN
+                    long generation=((long)(mBoard.mEffectCounter/100)<<32)|(uint)(mBoard.mEffectCounter/20);
+                    using var rainTile = TemporalGeometry.EnterWeatherTile(mBoard,RenderObjectType.Storm,1+i*4+j,generation);
+#endif
                     g.DrawImage(AtlasResources.IMAGE_RAIN, theX, theY);
                 }
             }
@@ -4796,6 +4805,10 @@ namespace Lawn
                     float num6 = 1.7f;
                     float thePosX = (num4 + k * 100f) * num6 + num;
                     float thePosY = (num5 + l * 100f) * num6;
+#if DESKTOP_VULKAN
+                    long generation=((long)(mBoard.mEffectCounter/161)<<32)|(uint)(mBoard.mEffectCounter/33);
+                    using var scaledRainTile = TemporalGeometry.EnterWeatherTile(mBoard,RenderObjectType.Storm,21+k*4+l,generation);
+#endif
                     TodCommon.TodDrawImageScaledF(g, AtlasResources.IMAGE_RAIN, thePosX, thePosY, num6, num6);
                 }
             }

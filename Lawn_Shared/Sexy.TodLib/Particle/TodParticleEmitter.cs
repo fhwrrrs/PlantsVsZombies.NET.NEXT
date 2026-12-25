@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace Sexy.TodLib
@@ -353,6 +353,9 @@ namespace Sexy.TodLib
                 }
                 theParticle2 = crossFadeParticleID;
             }
+#if DESKTOP_VULKAN
+            using var particleWitness=TemporalGeometry.EnterParticle(ReferenceEquals(theParticle,theParticle2)&&theParticle.mCrossFadeParticleID==null?theParticle:null);
+#endif
             TodParticleGlobal.RenderParticle(g, theParticle2, theColor, ref particleRenderParams);
         }
 

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using Microsoft.Xna.Framework;
@@ -396,6 +396,9 @@ namespace Sexy
                         Vector2 position = value2 + mCharOffsets[theString[i]] * mScaleX * FrameworkConstants.Font_Scale;
                         g.HardwareClip();
                         Graphics.spriteBatch.DrawString(mFonts[layer], drawStringBuilder, position, theColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 1f - layer / (float)mFonts.Count);
+#if DESKTOP_VULKAN
+                        TemporalGeometry.BitmapGlyph(Graphics.spriteBatch.GraphicsDevice,mFonts[layer],drawStringBuilder,position,theColor,scale,1f - layer/(float)mFonts.Count);
+#endif
                         g.EndHardwareClip();
                         value2.X += StringWidth(drawStringBuilder) - characterOffsetMagic;
                     }
@@ -442,6 +445,9 @@ namespace Sexy
                             {
                                 Vector2 position = value2 + mCharOffsets[theString[j]] * mScaleX * FrameworkConstants.Font_Scale;
                                 Graphics.spriteBatch.DrawString(mFonts[i], drawStringBuilder, position, theColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 1f - i / (float)mFonts.Count);
+#if DESKTOP_VULKAN
+                                TemporalGeometry.BitmapGlyph(Graphics.spriteBatch.GraphicsDevice,mFonts[i],drawStringBuilder,position,theColor,scale,1f - i/(float)mFonts.Count);
+#endif
                                 value2.X += StringWidth(drawStringBuilder) - characterOffsetMagic;
                             }
                         }

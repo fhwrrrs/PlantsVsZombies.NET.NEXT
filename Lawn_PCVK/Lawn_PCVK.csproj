@@ -3,6 +3,7 @@
 		<OutputType>Exe</OutputType>
 		<TargetFramework>net10.0</TargetFramework>
 		<DefineConstants>LAWNMOD;DESKTOP_VULKAN</DefineConstants>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<PublishReadyToRun>false</PublishReadyToRun>
 		<TieredCompilation>false</TieredCompilation>
 	</PropertyGroup>
@@ -46,11 +47,31 @@
 		</EmbeddedResource>
 	</ItemGroup>
 	<ItemGroup>
-		<None Include="$(ProjectDir)Content\**" CopyToOutputDirectory="PreserveNewest" />
+		<None Update="Graphics/*.mgfxo" CopyToOutputDirectory="PreserveNewest" />
+        <None Include="$(ProjectDir)Content\**" CopyToOutputDirectory="PreserveNewest" />
 		<None Include="../Lawn_PCGL/Icon.bmp" Link="Icon.bmp" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 	<Import Project="..\Lawn_Shared\Lawn_Shared.projitems" Label="Shared" />
 	<Import Project="..\MonoGame.Framework.Net\MonoGame.Framework.Net.projitems" Label="Shared" />
 	<Import Project="..\IronPyInteractiveDef_Shared\IronPyInteractiveDef_Shared.projitems" Label="Shared" Condition="$(DefineConstants.Contains('LAWNMOD'))" />
 	<Import Project="..\LawnModExtension\LawnModExtension.projitems" Label="Shared" Condition="$(DefineConstants.Contains('LAWNMOD'))" />
+
+    <!-- Optional ABI-compatible Windows x64 rendering runtime from native/PvzDesktopVulkan.
+         Keep the original NuGet packages in all other RIDs and when this property is absent. -->
+    <PropertyGroup Condition="'$(PvzWindowsVulkanRuntime)' == '' and Exists('$(MSBuildProjectDirectory)/../artifacts/desktop-vulkan/win-x64/mgruntime.dll')">
+        <PvzWindowsVulkanRuntime>$(MSBuildProjectDirectory)/../artifacts/desktop-vulkan/win-x64/mgruntime.dll</PvzWindowsVulkanRuntime>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(PvzWindowsVulkanRuntime)' != '' and ('$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'win-x64')">
+        <_PvzNativeRelativePath Condition="'$(RuntimeIdentifier)' == 'win-x64'">mgruntime.dll</_PvzNativeRelativePath>
+        <_PvzNativeRelativePath Condition="'$(RuntimeIdentifier)' == ''">runtimes/win-x64/native/mgruntime.dll</_PvzNativeRelativePath>
+    </PropertyGroup>
+    <Target Name="ValidatePvzWindowsVulkanRuntime" BeforeTargets="PrepareForBuild" Condition="'$(_PvzNativeRelativePath)' != ''">
+        <Error Condition="!Exists('$(PvzWindowsVulkanRuntime)')" Text="PvzWindowsVulkanRuntime must point to an existing, compatible Windows x64 mgruntime.dll." />
+    </Target>
+    <Target Name="CopyPvzWindowsVulkanRuntime" AfterTargets="CopyFilesToOutputDirectory" Condition="'$(_PvzNativeRelativePath)' != ''">
+        <Copy SourceFiles="$(PvzWindowsVulkanRuntime)" DestinationFiles="$(TargetDir)$(_PvzNativeRelativePath)" />
+    </Target>
+    <Target Name="PublishPvzWindowsVulkanRuntime" AfterTargets="Publish" Condition="'$(_PvzNativeRelativePath)' != ''">
+        <Copy SourceFiles="$(PvzWindowsVulkanRuntime)" DestinationFiles="$(PublishDir)$(_PvzNativeRelativePath)" />
+    </Target>
 </Project>

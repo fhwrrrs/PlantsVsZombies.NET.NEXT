@@ -237,6 +237,10 @@ namespace Sexy
         {
             if (!mLoadingThreadStarted)
             {
+#if DESKTOP_VULKAN
+                if (OperatingSystem.IsWindows()) XnaGame.DeferDesktopVulkanStartup(this);
+                else
+#endif
                 new Thread(new ThreadStart(LoadingThreadProcStub))
                 {
                     IsBackground = true

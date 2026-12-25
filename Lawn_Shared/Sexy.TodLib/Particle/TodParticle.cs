@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace Sexy.TodLib
@@ -24,9 +24,16 @@ namespace Sexy.TodLib
             {
                 result = new TodParticle();
             }
+#if DESKTOP_VULKAN
+            result.TemporalGeneration=System.Threading.Interlocked.Increment(ref nextTemporalGeneration);
+#endif
             return result;
         }
 
+        #if DESKTOP_VULKAN
+        private static int nextTemporalGeneration;
+        internal int TemporalGeneration {get;private set;}
+#endif
         private TodParticle()
         {
         }

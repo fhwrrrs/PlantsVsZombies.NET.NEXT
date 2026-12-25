@@ -164,6 +164,9 @@ namespace Lawn
         public bool mPosScaled;
 
         protected int id;
+#if DESKTOP_VULKAN
+        internal int TemporalGenerationId => id;
+#endif
 
         private static int nextId;
     }

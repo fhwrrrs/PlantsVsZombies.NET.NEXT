@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using Microsoft.Xna.Framework;
@@ -10,6 +10,9 @@ namespace Sexy
     {
         public Color mColor { get; protected set; }
 
+#if DESKTOP_VULKAN
+        internal static PrimitiveBatch GetPrimitiveBatch() => Graphics.gPrimitiveBatch;
+#endif
         public int mScreenWidth
         {
             get
@@ -18,6 +21,9 @@ namespace Sexy
                 {
                     return GraphicsState.mGraphicsDeviceManager.PreferredBackBufferWidth;
                 }
+                #if DESKTOP_VULKAN
+                if (DesktopTemporalRenderer.TargetWidth != 0) return DesktopTemporalRenderer.TargetWidth;
+#endif
                 return GraphicsState.mGraphicsDeviceManager.GraphicsDevice.PresentationParameters.BackBufferWidth;
             }
         }
@@ -30,6 +36,9 @@ namespace Sexy
                 {
                     return GraphicsState.mGraphicsDeviceManager.PreferredBackBufferHeight;
                 }
+                #if DESKTOP_VULKAN
+                if (DesktopTemporalRenderer.TargetHeight != 0) return DesktopTemporalRenderer.TargetHeight;
+#endif
                 return GraphicsState.mGraphicsDeviceManager.GraphicsDevice.PresentationParameters.BackBufferHeight;
             }
         }
@@ -375,6 +384,18 @@ namespace Sexy
             BeginFrame(rasterState, SpriteSortMode.Deferred);
         }
 
+#if DESKTOP_VULKAN
+        private static SpriteSortMode temporalSpriteOrder;
+        private static BlendState temporalSpriteBlend;
+        internal static void TemporalSpriteState(out Matrix matrix,out Rectangle clip,out BlendState blend,out SamplerState sampler,out bool orderKnown)
+        {
+            matrix=GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleMatrix*GlobalStaticVars.gSexyAppBase.mScreenScales.TranslationMatrix;
+            if(Graphics.gTransformStack.Count>0)matrix=Graphics.gTransformStack.Peek().mMatrix*matrix;
+            clip=hardwareClippingEnabled?GlobalStaticVars.g.GraphicsDevice.ScissorRectangle:TemporalGeometry.SourceBounds;
+            blend=temporalSpriteBlend;sampler=NormalSamplerState;
+            orderKnown=spritebatchBegan&&(temporalSpriteOrder==SpriteSortMode.Deferred||temporalSpriteOrder==SpriteSortMode.Immediate);
+        }
+#endif
         public void BeginFrame(RasterizerState rasterState, SpriteSortMode sortmode)
         {
             if (NeedToSetWorldRotation)
@@ -401,6 +422,9 @@ namespace Sexy
                 Graphics.spriteBatch.Begin(sortmode, blendState, Graphics.NormalSamplerState, null, rasterState, null, Graphics.gTransformStack.Peek().mMatrix * matrix);
             }
             Graphics.spritebatchBegan = true;
+#if DESKTOP_VULKAN
+            temporalSpriteOrder=sortmode;temporalSpriteBlend=blendState;
+#endif
         }
 
         public void EndFrame()
@@ -484,11 +508,21 @@ namespace Sexy
                 Graphics.gTransformStack.Push(new SexyTransform2D(Matrix.Identity));
             }
             mDestImage = renderTarget;
+#if DESKTOP_VULKAN
+            var actualTarget = renderTarget ?? DesktopTemporalRenderer.SceneTarget;
+            GraphicsDevice.SetRenderTarget(actualTarget);
+#else
             GraphicsDevice.SetRenderTarget(mDestImage);
+#endif
 #if ANDROID_VULKAN_BRIDGE
             androidGraphicsTarget = renderTarget;
             if (renderTarget == null)
                 AndroidVulkanBridge.BindScene(GraphicsDevice);
+#endif
+#if DESKTOP_VULKAN
+            if (actualTarget != null)
+                primitiveBatch.SetupMatrices(actualTarget.Width, actualTarget.Height);
+            else
 #endif
             if (renderTarget == null)
             {
@@ -862,6 +896,9 @@ namespace Sexy
             foreach (EffectPass effectPass in Graphics.quadEffect.CurrentTechnique.Passes)
             {
                 effectPass.Apply();
+#if DESKTOP_VULKAN
+                TemporalGeometry.UnknownPrimitivePath();
+#endif
                 GraphicsDevice.DrawUserIndexedPrimitives<VertexPositionTexture>(PrimitiveType.TriangleList, verts, 0, 4, indices, 0, 2);
             }
         }

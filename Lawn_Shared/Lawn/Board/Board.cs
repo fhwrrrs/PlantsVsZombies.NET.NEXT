@@ -736,6 +736,9 @@ namespace Lawn
             for (int l = 0; l < num; l++)
             {
                 RenderItem renderItem12 = aRenderList[l];
+#if DESKTOP_VULKAN
+                using var temporalScope=TemporalGeometry.Enter(renderItem12,true);
+#endif
                 if (renderItem12.mRenderObjectType != 0)
                 {
                     RenderObjectType aRenderObjectType = renderItem12.mRenderObjectType;
@@ -763,6 +766,9 @@ namespace Lawn
             for (int m = 0; m < num; m++)
             {
                 RenderItem renderItem13 = aRenderList[m];
+#if DESKTOP_VULKAN
+                using var temporalScope=TemporalGeometry.Enter(renderItem13,false);
+#endif
                 if (renderItem13.mRenderObjectType != 0)
                 {
                     switch (renderItem13.mRenderObjectType)
@@ -7344,10 +7350,18 @@ namespace Lawn
                         num6 -= (int)num11;
                         g.SetColorizeImages(true);
                         g.SetColor(new SexyColor(num5, num5, num6, num));
-                        g.DrawImageCel(image_FOG, (int)(num3 * Constants.S), (int)(num4 * Constants.S), theCelCol, 0);
+                        {
+#if DESKTOP_VULKAN
+                            using var fogTile = TemporalGeometry.EnterWeatherTile(this,RenderObjectType.Fog,1+2*(i*7+j));
+#endif
+                            g.DrawImageCel(image_FOG, (int)(num3 * Constants.S), (int)(num4 * Constants.S), theCelCol, 0);
+                        }
                         if (i == Constants.GRIDSIZEX - 1)
                         {
                             int num12 = 120;
+#if DESKTOP_VULKAN
+                            using var fogExtension = TemporalGeometry.EnterWeatherTile(this,RenderObjectType.Fog,2+2*(i*7+j));
+#endif
                             g.DrawImageCel(image_FOG, (int)((num3 + num12) * Constants.S), (int)(num4 * Constants.S), theCelCol, 0);
                         }
                         g.SetColorizeImages(false);

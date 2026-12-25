@@ -371,7 +371,18 @@ namespace Sexy
             }
         }
 
-#if ANDROID_VULKAN_BRIDGE
+#if DESKTOP_VULKAN
+        private readonly DesktopVulkanStartup desktopStartup = new();
+        internal void DeferDesktopVulkanStartup(SexyAppBase app) => desktopStartup.Request(app);
+        protected override void EndDraw()
+        {
+            base.EndDraw();
+            if (!desktopStartup.Presented)
+            {
+                desktopStartup.Presented = true;
+            }
+        }
+#elif ANDROID_VULKAN_BRIDGE
         protected override void EndDraw()
         {
             base.EndDraw();
@@ -420,6 +431,7 @@ namespace Sexy
 #elif DESKTOP_VULKAN
             // Loading workers may publish images before the first active focus event.
             DesktopVulkanTextures.Drain();
+            if (OperatingSystem.IsWindows()) desktopStartup.RunIfReady();
 #endif
             if (!base.IsActive)
             {
@@ -439,7 +451,14 @@ namespace Sexy
 #if ANDROID_VULKAN_BRIDGE
             _androidIme.EndPoll();
 #endif
+#if DESKTOP_VULKAN
+            temporalRenderer?.UpdatePresentationPolicy(GlobalStaticVars.gSexyAppBase as LawnApp);
+            bool markSimulation=DesktopTemporalRenderer.BeginSimulation(base.GraphicsDevice,GlobalStaticVars.gSexyAppBase as LawnApp,IsActive);
+            try{GlobalStaticVars.gSexyAppBase.UpdateApp();}
+            finally{if(markSimulation)DesktopTemporalRenderer.EndSimulation(base.GraphicsDevice);}
+#else
             GlobalStaticVars.gSexyAppBase.UpdateApp();
+#endif
             if (!Main.trialModeChecked)
             {
                 Main.trialModeChecked = true;
@@ -521,6 +540,14 @@ namespace Sexy
             }
         }
 
+#if DESKTOP_VULKAN
+        private DesktopTemporalRenderer temporalRenderer;
+        protected override void Dispose(bool disposing)
+        {
+            if(disposing)temporalRenderer?.Dispose();
+            base.Dispose(disposing);
+        }
+#endif
         protected override void Draw(GameTime gameTime)
         {
 #if ANDROID_VULKAN_BRIDGE
@@ -538,6 +565,14 @@ namespace Sexy
                 AndroidVulkanBridge.BindScene(base.GraphicsDevice);
                 if (AndroidVulkanBridge.Scene.CanDraw)
                     GlobalStaticVars.gSexyAppBase.DrawGame(gameTime);
+#elif DESKTOP_VULKAN
+                if (OperatingSystem.IsWindows() && GlobalStaticVars.gSexyAppBase is LawnApp app)
+                {
+                    temporalRenderer ??= new DesktopTemporalRenderer(base.GraphicsDevice,this);
+                    if (!temporalRenderer.TryDraw(app,gameTime))
+                        app.DrawGame(gameTime);
+                }
+                else GlobalStaticVars.gSexyAppBase.DrawGame(gameTime);
 #else
                 GlobalStaticVars.gSexyAppBase.DrawGame(gameTime);
 #endif
@@ -605,7 +640,25 @@ namespace Sexy
             AndroidTouchInput(gameTime,msstate);
 #else
             ScreenScales s = GlobalStaticVars.gSexyAppBase.mScreenScales;
+#if DESKTOP_VULKAN
+            CGPoint MapPointer(float x, float y, bool touch = false)
+            {
+                if (temporalRenderer?.MappingActive == true)
+                {
+                    var pp = GraphicsDevice.PresentationParameters;
+                    var bounds = Window.ClientBounds;
+                    var mapped = AdaptiveSrLayout.ClientToFramebuffer(x, y,
+                        touch ? TouchPanel.DisplayWidth : bounds.Width,
+                        touch ? TouchPanel.DisplayHeight : bounds.Height,
+                        pp.BackBufferWidth, pp.BackBufferHeight);
+                    x = mapped.X; y = mapped.Y;
+                }
+                return s.InvMapTouch(new CGPoint(x, y));
+            }
+            mstouch.location = MapPointer(msstate.Position.X, msstate.Position.Y);
+#else
             mstouch.location = s.InvMapTouch(new CGPoint(msstate.Position.X, msstate.Position.Y));
+#endif
             if (msstate.LeftButton == ButtonState.Pressed && previousMouseState.LeftButton == ButtonState.Released)
             {
                 GlobalStaticVars.gSexyAppBase.mWidgetManager.MouseDown((int)mstouch.location.x, (int)mstouch.location.y, 1);
@@ -646,12 +699,20 @@ namespace Sexy
                 _Touch touch = default(_Touch);
                 //touch.location.mX = touchLocation.Position.X;
                 //touch.location.mY = touchLocation.Position.Y;
+#if DESKTOP_VULKAN
+                touch.location = MapPointer(touchLocation.Position.X, touchLocation.Position.Y, true);
+#else
                 touch.location.mX = s.InvMapTouchX(touchLocation.Position.X);
                 touch.location.mY = s.InvMapTouchY(touchLocation.Position.Y);
+#endif
                 TouchLocation touchLocation2;
                 if (touchLocation.TryGetPreviousLocation(out touchLocation2))
                 {
+#if DESKTOP_VULKAN
+                    touch.previousLocation = MapPointer(touchLocation2.Position.X, touchLocation2.Position.Y, true);
+#else
                     touch.previousLocation = s.InvMapTouch(new CGPoint(touchLocation2.Position.X, touchLocation2.Position.Y));
+#endif
                 }
                 else
                 {

@@ -27,6 +27,15 @@ namespace Lawn
             mVibrateCheckbox = LawnCommon.MakeNewCheckbox(8, this, mApp.mPlayerInfo.mDoVibration);
             mRunWhileLocked = LawnCommon.MakeNewCheckbox(11, this, mApp.mPlayerInfo.mRunWhileLocked);
             mEnableCheat = LawnCommon.MakeNewCheckbox(12, this, mApp.mDebugKeysEnabled);
+#if DESKTOP_VULKAN
+            if (theFromGameSelector && (OperatingSystem.IsWindows() || UnifiedSrOptions.Enabled))
+            {
+                mSuperResolution = GameButton.MakeButton(13, this, UnifiedSrOptions.LabelText);
+                mFrameGeneration = GameButton.MakeButton(14, this, UnifiedSrOptions.FgLabel);
+                mSuperResolution.SetVisible(false);
+                mFrameGeneration.SetVisible(false);
+            }
+#endif
             mLinkCredits = new HyperlinkWidget(10, this);
             mLinkCredits.SetFont(Resources.FONT_BRIANNETOD12);
             mLinkCredits.mColor = new SexyColor(255, 255, 136);
@@ -69,6 +78,10 @@ namespace Lawn
             mMusicVolumeSlider.Dispose();
             mSfxVolumeSlider.Dispose();
             mVibrateCheckbox.Dispose();
+#if DESKTOP_VULKAN
+            mSuperResolution?.Dispose();
+            mFrameGeneration?.Dispose();
+#endif
             mAlmanacButton.Dispose();
             mRestartButton.Dispose();
             mBackToMainButton.Dispose();
@@ -92,6 +105,11 @@ namespace Lawn
             AddWidget(mVibrateCheckbox);
             //AddWidget(mRunWhileLocked);
             AddWidget(mEnableCheat);
+#if DESKTOP_VULKAN
+            if (mSuperResolution != null) AddWidget(mSuperResolution);
+            if (mFrameGeneration != null) AddWidget(mFrameGeneration);
+            RefreshGraphicsMenu();
+#endif
             AddWidget(mBackToGameButton);
             AddWidget(mLinkCredits);
             if (mFromGameSelector)
@@ -110,6 +128,10 @@ namespace Lawn
             RemoveWidget(mVibrateCheckbox);
             //RemoveWidget(mRunWhileLocked);
             RemoveWidget(mEnableCheat);
+#if DESKTOP_VULKAN
+            if (mSuperResolution != null) RemoveWidget(mSuperResolution);
+            if (mFrameGeneration != null) RemoveWidget(mFrameGeneration);
+#endif
             RemoveWidget(mBackToMainButton);
             RemoveWidget(mBackToGameButton);
             RemoveWidget(mRestartButton);
@@ -140,6 +162,16 @@ namespace Lawn
             mVibrateCheckbox.mY += (int)Constants.InvertAndScale(25f);
             if (mFromGameSelector)
             {
+#if DESKTOP_VULKAN
+                if (mSuperResolution != null)
+                {
+                    int x = Math.Max(mVibrateCheckbox.mX + mVibrateCheckbox.mWidth,
+                        mEnableCheat.mX + mEnableCheat.mWidth) + 6;
+                    int width = Math.Max(1, theWidth - 34 - x);
+                    mSuperResolution.Resize(x, mVibrateCheckbox.mY, width, btnHeight);
+                    mFrameGeneration.Resize(x, mEnableCheat.mY, width, btnHeight);
+                }
+#endif
                 int num = (int)Constants.InvertAndScale(100f);
                 mBackToGameButton.Resize(mWidth * 4 / 5 - num / 2, theHeight - (int)Constants.InvertAndScale(50f), num, btnHeight);
                 mHelpButton.Resize(mWidth / 2 - num / 2, theHeight - (int)Constants.InvertAndScale(50f), num, btnHeight);
@@ -190,6 +222,12 @@ namespace Lawn
             TodCommon.TodDrawString(g, "[OPTIONS_VABRATION]", Constants.NewOptionsDialog_VibrationLabel_X, Constants.NewOptionsDialog_VibrationLabel_Y + newOptionsDialog_FullScreenOffset, Resources.FONT_DWARVENTODCRAFT18, theColor, Constants.NewOptionsDialog_VibrationLabel_MaxWidth, DrawStringJustification.Right);
             //TodCommon.TodDrawString(g, "[OPTIONS_RUN_LOCKED]", Constants.NewOptionsDialog_VibrationLabel_X, Constants.NewOptionsDialog_LockedLabel_Y + newOptionsDialog_FullScreenOffset, Resources.FONT_DWARVENTODCRAFT18, theColor, Constants.NewOptionsDialog_VibrationLabel_MaxWidth, DrawStringJustification.Right);
             TodCommon.TodDrawString(g, "[OPTIONS_ADDON_CHEAT]", Constants.NewOptionsDialog_VibrationLabel_X, Constants.NewOptionsDialog_LockedLabel_Y + newOptionsDialog_FullScreenOffset, Resources.FONT_DWARVENTODCRAFT18, theColor, Constants.NewOptionsDialog_VibrationLabel_MaxWidth, DrawStringJustification.Right);
+#if DESKTOP_VULKAN
+            if (mSuperResolution?.mVisible == true)
+                DrawGraphicsStatus(g, mSuperResolution, UnifiedSrOptions.StatusText, theColor);
+            if (mFrameGeneration?.mVisible == true)
+                DrawGraphicsStatus(g, mFrameGeneration, UnifiedSrOptions.FgStatusText, theColor);
+#endif
             TodCommon.TodDrawString(g, LawnApp.AppVersionNumber, mWidth / 2, mVersionY, Resources.FONT_PICO129, theColor, DrawStringJustification.Center);
         }
 
@@ -347,6 +385,16 @@ namespace Lawn
                 LawnApp.CenterDialog(lawnDialog2, lawnDialog2.mWidth, lawnDialog2.mHeight);
                 return;
             }
+#if DESKTOP_VULKAN
+            case 13:
+                if (mSuperResolution?.mVisible == true) UnifiedSrOptions.Cycle(mApp, mFromGameSelector, this);
+                RefreshGraphicsMenu();
+                return;
+            case 14:
+                if (mFrameGeneration?.mVisible == true) UnifiedSrOptions.CycleFg(mApp, mFromGameSelector, this);
+                RefreshGraphicsMenu();
+                return;
+#endif
             case 10:
                 mApp.KillNewOptionsDialog();
                 mApp.KillGameSelector();
@@ -382,6 +430,9 @@ namespace Lawn
         public override void Update()
         {
             base.Update();
+#if DESKTOP_VULKAN
+            RefreshGraphicsMenu();
+#endif
             if (mMusicSliderOn && (!mApp.mMusicEnabled || mApp.GetMusicVolume() == 0.0))
             {
                 mMusicSliderOn = false;
@@ -389,6 +440,34 @@ namespace Lawn
             }
         }
 
+#if DESKTOP_VULKAN
+        private readonly LawnStoneButton mSuperResolution, mFrameGeneration;
+        private static void DrawGraphicsStatus(Graphics g, LawnStoneButton button, string label, SexyColor color)
+        {
+            TodCommon.TodDrawString(g, label, button.mX + button.mWidth / 2, button.mY - 4,
+                Resources.FONT_PICO129, color, button.mWidth, DrawStringJustification.Center);
+        }
+
+        private void RefreshGraphicsMenu()
+        {
+            if (mSuperResolution == null) return;
+            bool menu = UnifiedSrOptions.CanChangeFromMenu(mApp, mFromGameSelector);
+            bool sr = menu && UnifiedSrOptions.HasSr, fg = menu && UnifiedSrOptions.HasFg;
+            mSuperResolution.SetVisible(sr);
+            mFrameGeneration.SetVisible(fg);
+            if (sr && mSuperResolution.mLabel != UnifiedSrOptions.LabelText)
+                mSuperResolution.SetLabel(UnifiedSrOptions.LabelText);
+            if (fg && mFrameGeneration.mLabel != UnifiedSrOptions.FgLabel)
+                mFrameGeneration.SetLabel(UnifiedSrOptions.FgLabel);
+            if (mFromGameSelector && mLinkCredits != null && mWidth > 0)
+            {
+                int x = sr || fg ? (int)Constants.InvertAndScale(22f) :
+                    mWidth - (int)Constants.InvertAndScale(175f);
+                if (mLinkCredits.mX != x) mLinkCredits.Move(x, mLinkCredits.mY);
+            }
+        }
+
+#endif
         private void SetRunWhenLocked(bool value)
         {
             Main.RunWhenLocked = value;
