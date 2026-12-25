@@ -12,7 +12,7 @@ namespace Sexy;
 // Unknown correspondence is explicitly reactive, never treated as measured zero motion.
 internal static class TemporalGeometry
 {
-    internal enum PaintClass { Scene, Hud, Reactive, Unclassified }
+    internal enum PaintClass { Scene, Hud, Reactive, Unclassified, OccludedUi }
     internal readonly record struct ScopeKey(object Owner,int OwnerGeneration,RenderObjectType Kind,int StaticPart,bool Prepass);
     internal readonly record struct TrackKey(Reanimation Animation,long Generation,int Index,int Group,int Visit);
     internal readonly record struct Key(ScopeKey Scope,TrackKey Track,int Ordinal,int Part);
@@ -24,6 +24,7 @@ internal static class TemporalGeometry
     private static List<Triangle> current=first,previous=second;
     private static readonly List<Sample> samples=new(8192);
     private static readonly List<Sample> wideStripSamples=new(2);
+    private static readonly List<Rectangle> laterWorldBounds=new(512);
     private static int wideBackdropFirst=-1;
     private static bool wideEdgeComposite;
     private static readonly Dictionary<Key,Triangle> lookup=new(8192);
@@ -210,7 +211,7 @@ internal static class TemporalGeometry
     internal static Sample Match(Triangle a,Triangle b,bool hasPrevious)
     {
         string reason=null;
-        if(a.Paint is PaintClass.Hud or PaintClass.Reactive or PaintClass.Unclassified)reason="hud_or_reactive_material";
+        if(a.Paint is PaintClass.Hud or PaintClass.Reactive or PaintClass.Unclassified or PaintClass.OccludedUi)reason="hud_or_reactive_material";
         else if(!hasPrevious)reason="new_or_ambiguous_primitive";
         else if(a.Key!=b.Key||!ReferenceEquals(a.Image,b.Image)||!ReferenceEquals(a.Sampler,b.Sampler)||!ReferenceEquals(a.Blend,b.Blend)||a.Clip!=b.Clip)
             reason="state_or_clip_changed";
@@ -221,9 +222,17 @@ internal static class TemporalGeometry
         // FSR independent geometric correspondence: material/tint/UV animation does not erase the actual displacement of the same observed polygon.
         // Same stable owner+generation+track+ordinal and same texture, sampler, blend are still mandatory; particle only with individual generation witness.
         bool weatherTile=a.Paint==PaintClass.Reactive&&a.Key.Scope.Owner is Board&&
-            a.Key.Scope.StaticPart>0&&(a.Key.Scope.Kind==RenderObjectType.Fog||a.Key.Scope.Kind==RenderObjectType.Storm)&&
+            a.Key.Scope.StaticPart>0&&(a.Key.Scope.Kind==RenderObjectType.Fog||a.Key.Scope.Kind==RenderObjectType.Storm)&&a.Clip==b.Clip&&
             a.A.TextureCoordinate==b.A.TextureCoordinate&&a.B.TextureCoordinate==b.B.TextureCoordinate&&a.C.TextureCoordinate==b.C.TextureCoordinate;
-        bool geometry=(a.Paint==PaintClass.Scene||a.Paint==PaintClass.Reactive&&a.Key.Scope.Owner is TodParticle||weatherTile)&&hasPrevious&&
+        // Bottom UI can be covered by later scene paint (e.g. the rain over the
+        // sun bank). When this occurs, keep that exact primitive in original
+        // painter order. No guessed UI motion: only exact unchanged vertices and
+        // material from the previous real paint can provide zero motion.
+        bool staticOccludedUi=a.Paint==PaintClass.OccludedUi&&b.Paint==PaintClass.OccludedUi&&
+            a.Key.Scope.Kind==RenderObjectType.BottomUi&&a.Clip==b.Clip&&
+            a.A.Position==b.A.Position&&a.B.Position==b.B.Position&&a.C.Position==b.C.Position&&
+            VertexCorresponds(a.A,b.A)&&VertexCorresponds(a.B,b.B)&&VertexCorresponds(a.C,b.C);
+        bool geometry=(a.Paint==PaintClass.Scene||a.Paint==PaintClass.Reactive&&a.Key.Scope.Owner is TodParticle||weatherTile||staticOccludedUi)&&hasPrevious&&
             a.Key==b.Key&&ReferenceEquals(a.Image,b.Image)&&ReferenceEquals(a.Sampler,b.Sampler)&&ReferenceEquals(a.Blend,b.Blend)&&
             (ReferenceEquals(a.Blend,BlendState.AlphaBlend)||ReferenceEquals(a.Blend,BlendState.Opaque))&&
             da.LengthSquared()<=128*128&&db.LengthSquared()<=128*128&&dc.LengthSquared()<=128*128;
@@ -283,10 +292,47 @@ internal static class TemporalGeometry
         sampler=a.Sampler;
         return true;
     }
+    private static void PreserveOccludedBottomUi()
+    {
+        // The game deliberately paints BottomUi before fog/weather/world in
+        // several modes. It is not always a late HUD. Work backwards so a
+        // promoted primitive becomes part of the subsequent world overlap
+        // set for any earlier BottomUi primitive. Leave all other HUD,
+        // flash and modal ordering to the existing separation rejection.
+        laterWorldBounds.Clear();
+        int logicalWidth=wideBackdropFirst>=0?current[wideBackdropFirst].Clip.Right:800;
+        int first=-1;Rectangle earlyUiBounds=Rectangle.Empty;
+        for(int i=0;i<current.Count;i++){
+            var t=current[i];
+            if(t.Paint!=PaintClass.Hud||t.Key.Scope.Kind!=RenderObjectType.BottomUi)continue;
+            var b=TemporalColorRenderer.Bounds(t,logicalWidth);
+            if(b.Width<=0||b.Height<=0)continue;
+            if(first<0){first=i;earlyUiBounds=b;}
+            else earlyUiBounds=Rectangle.Union(earlyUiBounds,b);
+        }
+        if(first<0)return;
+        // Only later world rectangles potentially intersecting any early
+        // BottomUi are retained; reuse storage between frames. No world × world scans.
+        for(int i=current.Count-1;i>=first;i--){
+            var t=current[i];
+            var area=TemporalColorRenderer.Bounds(t,logicalWidth);
+            if(area.IsEmpty||area.Width<=0||area.Height<=0||!area.Intersects(earlyUiBounds))continue;
+            if(t.Paint==PaintClass.Hud){
+                if(t.Key.Scope.Kind!=RenderObjectType.BottomUi)continue;
+                bool covered=false;
+                foreach(var world in laterWorldBounds)if(world.Intersects(area)){covered=true;break;}
+                if(!covered)continue;
+                t=t with {Paint=PaintClass.OccludedUi};current[i]=t;
+            }
+            laterWorldBounds.Add(area);
+        }
+        laterWorldBounds.Clear();
+    }
     internal static void End()
     {
         if(!active)return;
         active=false;
+        PreserveOccludedBottomUi();
         lookup.Clear();duplicateKeys.Clear();
         if(canMatch)foreach(var t in previous)if(!lookup.TryAdd(t.Key,t))duplicateKeys.Add(t.Key);
         // Duplicate keys in current frame are ambiguous too. Do not guess ordinal correspondence.
