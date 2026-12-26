@@ -30,7 +30,7 @@ public static class AndroidLawnEntry
             config.mStoragePath = saveFolder;
             config.mIronpythonEnabled = false;
             config.mFullscreen = false; // Android owns the actual immersive surface.
-            config.mLocale ??= Constants.LanguageIndex.en;
+            config.mLocale = Enum.Parse<Constants.LanguageIndex>(AndroidLanguagePolicy.Select(contentFolder, config.mLocale?.ToString()));
             game.mGameConfig = config;
             game.Run();
         }

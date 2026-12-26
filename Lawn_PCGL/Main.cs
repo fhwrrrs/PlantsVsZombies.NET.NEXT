@@ -854,6 +854,11 @@ namespace Sexy
             {
                 Constants.Language = mGameConfig.mLocale.Value;
             }
+#if DESKTOP_VULKAN
+            // An English GL pack is usable on a Chinese desktop even if it has no zh_cn art.
+            Constants.Language = Enum.Parse<Constants.LanguageIndex>(ReleaseStartupMessage.InstalledLocale(
+                Path.Combine(AppContext.BaseDirectory, "Content"), Constants.Language.ToString()));
+#endif
             //if ((Main.graphics.GraphicsDevice.PresentationParameters.BackBufferWidth == 480 && Main.graphics.GraphicsDevice.PresentationParameters.BackBufferHeight == 800) || (Main.graphics.GraphicsDevice.PresentationParameters.BackBufferWidth == 800 && Main.graphics.GraphicsDevice.PresentationParameters.BackBufferHeight == 480))
             //{
             AtlasResources.mAtlasResources = new AtlasResources_480x800();

@@ -16,7 +16,7 @@ namespace LAWN
             var resources = Path.Combine(AppContext.BaseDirectory, "Content", "resources.xml");
             if (!File.Exists(resources))
             {
-                Console.Error.WriteLine("Desktop Vulkan requires a matching GL Content directory beside Lawn (Content/resources.xml).");
+                Sexy.ReleaseStartupMessage.MissingContent(resources);
                 return 2;
             }
             using Main game = new Main();

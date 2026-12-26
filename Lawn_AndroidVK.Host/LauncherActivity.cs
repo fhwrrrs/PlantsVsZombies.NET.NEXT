@@ -41,15 +41,40 @@ public sealed class LauncherActivity : Activity
 
     private string DataPath(string child)=>Path.Combine(FilesDir!.AbsolutePath,child);
 
+    private bool awaitingGame, launchFailed;
+
+    // Only the app-specific external directory is inspected; never request shared storage access.
+    private string? ReadyContent()
+    {
+        try { return ContentImport.Active(DataPath("game-assets")) ?? ContentImport.Placed(GetExternalFilesDir(null)?.AbsolutePath); }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){return null;}
+    }
+
     protected override void OnCreate(Bundle? state)
     {
         base.OnCreate(state);
+        awaitingGame=state?.GetBoolean("game-child")??false;
+        lock(LaunchLock)awaitingGame=awaitingGame&&launch is not null;
+        if(awaitingGame)return; // Android restores its existing SDL child above this activity.
+        if(ReadyContent() is not null){Play();return;}
+        ShowSetup();
+    }
+
+    protected override void OnSaveInstanceState(Bundle state)
+    {
+        state.PutBoolean("game-child",awaitingGame);
+        base.OnSaveInstanceState(state);
+    }
+
+    private void ShowSetup()
+    {
+        if(status is not null)return;
         var scroll=new ScrollView(this);
         var column=new LinearLayout(this){Orientation=Orientation.Vertical};
         int padding=(int)(24*(Resources?.DisplayMetrics?.Density??1));
         column.SetPadding(padding,padding,padding,padding);
-        column.AddView(new TextView(this){Text="植物大战僵尸 .NET · Vulkan",TextSize=24});
-        column.AddView(new TextView(this){Text="导入你拥有的兼容 GL 资源 ZIP，解压后的第一层须是 Content/。这一版本的资源和存档与 OpenGL 版分开。"});
+        column.AddView(new TextView(this){Text="PvZ NEXT",TextSize=24});
+        column.AddView(new TextView(this){Text="首次启动需要游戏资源。请选择你拥有的 GL 版 ZIP（第一层为 Content/）；导入后会直接进入游戏。"});
         selectButton=new Button(this){Text="导入 GL 资源 ZIP"};
         selectButton.Click+=(_,_)=>ChooseResources();
         column.AddView(selectButton);
@@ -66,6 +91,8 @@ public sealed class LauncherActivity : Activity
     protected override void OnResume()
     {
         base.OnResume();
+        if(awaitingGame)return;
+        if(!launchFailed&&importing is null&&ReadyContent() is not null){Play();return;}
         Refresh();
     }
 
@@ -79,17 +106,16 @@ public sealed class LauncherActivity : Activity
     {
         if(IsDestroyed||status is null||selectButton is null||playButton is null)return;
         bool active=false;
-        try { active=ContentImport.Active(DataPath("game-assets")) is not null; }
+        try { active=ReadyContent() is not null; }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
         { message??="无法读取应用资源，请重新导入。"; }
         bool busy;
         lock(LaunchLock)
         {
-            message??=launchError;
-            launchError=null;
             busy=launch is not null;
         }
         selectButton.Enabled=importing is null&&!busy;
+        playButton.Visibility=active?ViewStates.Visible:ViewStates.Gone;
         playButton.Enabled=active&&importing is null&&!busy;
         status.Text=message??(importing is not null?"正在校验并导入资源…":
             busy?"游戏正在运行。":active?"已导入资源。":"请先导入 GL 资源 ZIP。");
@@ -112,8 +138,13 @@ public sealed class LauncherActivity : Activity
         {
             // If Android stopped the SDL Activity before its native runner began,
             // clear only that unused reservation. A running callback owns its slot.
-            lock(LaunchLock){if(launch?.Running==false)launch=null;}
-            Refresh();
+            awaitingGame=false;
+            string? error;
+            lock(LaunchLock){if(launch?.Running==false)launch=null;error=launchError;launchError=null;}
+            if(error is null){Finish();return;} // Leaving the game must not open it again.
+            launchFailed=true;
+            ShowSetup();
+            Refresh(error);
             return;
         }
         if(requestCode==PickResources&&resultCode==Result.Ok&&data?.Data is {Scheme:"content"} uri)
@@ -128,22 +159,25 @@ public sealed class LauncherActivity : Activity
         importing=token;
         Refresh();
         string message;
+        bool ready=false;
         try
         {
             var store=DataPath("game-assets");
-            var receipt=await Task.Run(async ()=>{
+            await Task.Run(async ()=>{
                 using var input=ContentResolver?.OpenInputStream(uri)
                     ??throw new IOException("Resource document is not readable.");
                 return await ContentImport.ImportAsync(input,store,token.Token);
             },token.Token);
-            message=$"已导入 {receipt.Files} 个资源文件。";
+            ready=true;
+            message="资源已准备好。";
         }
         catch(System.OperationCanceledException){message="已取消导入。";}
         catch(InvalidDataException ex){message="导入失败："+ex.Message;}
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or Java.Lang.SecurityException)
         {message="无法读取 ZIP 或保存资源。请检查文件和可用空间。";}
         finally{importing=null;}
-        Refresh(message);
+        if(IsDestroyed||IsFinishing)return;
+        if(ready)Play();else Refresh(message);
     }
 
     private void Play()
@@ -152,8 +186,8 @@ public sealed class LauncherActivity : Activity
         PendingGame? game=null;
         try
         {
-            var content=ContentImport.Active(DataPath("game-assets"));
-            if(content is null){Refresh("请先导入有效的 GL 资源 ZIP。");return;}
+            var content=ReadyContent();
+            if(content is null){ShowSetup();Refresh("请先导入有效的 GL 资源 ZIP。");return;}
             var native=ApplicationInfo!.NativeLibraryDir!;
             game=new PendingGame(content,DataPath("lawn-save"),native);
             lock(LaunchLock)
@@ -164,12 +198,15 @@ public sealed class LauncherActivity : Activity
             }
             if(Register(Marshal.GetFunctionPointerForDelegate(Runner))!=1)
                 throw new InvalidOperationException("Native SDL runner is busy.");
+            awaitingGame=true;
             StartActivityForResult(new Intent().SetClassName(PackageName!,GameActivity),PlayGame);
             Refresh("正在启动 Vulkan…");
         }
         catch(Exception ex)
         {
             lock(LaunchLock){if(ReferenceEquals(launch,game)&&launch?.Running==false)launch=null;}
+            awaitingGame=false;launchFailed=true;
+            ShowSetup();
             Log.Error(Tag,"Launcher startup failed: "+ex.GetType().Name);
             Refresh("无法启动 Vulkan 游戏。请检查设备是否支持 Vulkan 1.1。");
         }

@@ -16,6 +16,14 @@ C#写就的植物大战僵尸手机版，现移植至PC端并作为开源项目�
 
 #### 安装教程
 
+**正式发行包（推荐）**：从 [Releases](https://github.com/fhwrrrs/PlantsVsZombies.NET.NEXT/releases) 下载对应平台的 Vulkan 版本。发行包不包含原作游戏资源或存档；请使用自己合法拥有的、与 PvZ.NET GL 版兼容的资源。
+
+- Windows/Linux：解压完整发行包，将 `Content` 文件夹放在 `Lawn.exe` / `Lawn` 旁（应存在 `Content/resources.xml`），再启动程序。无需编译或另行安装 .NET。详见包内 `PLAY.txt`。
+- Android ARM64：下载未签名 APK，先自行签名再通过标准 Android 安装流程安装。将兼容的 `Content` 放到应用专属外部目录，或首次打开时选择含根目录 `Content/` 的 ZIP；资源有效后直接进入游戏。见 [Android Vulkan 安装说明](Lawn_AndroidVK.Host/README.md)。
+- 可选超分/插帧依赖兼容硬件与合法获取的官方运行库；不支持的功能不会显示。不包含 DLSS 5。
+
+**从源码构建**：
+
 1.  使用VS2026，.NET SDK 10打开项目的slnx文件;
 2.	将资源文件包（请见[联系方式](####联系方式)）解压至资源目录下;
 	- PCDX/PCGL版本：解压至`Lawn_PCGL/Content`或`Lawn_PCDX/Content`
