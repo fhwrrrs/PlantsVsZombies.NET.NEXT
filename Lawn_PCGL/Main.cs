@@ -203,7 +203,11 @@ namespace Sexy
             ReportAchievement.Initialise();
 #if LAWNMOD
             LawnMod.IronPyInteractive.PyHub.CustRoot = AppDomain.CurrentDomain.BaseDirectory;
-            if (mGameConfig.mIronpythonEnabled! ?? true == true)
+            bool enableScriptConsole = mGameConfig.mIronpythonEnabled ?? true;
+#if PVZ_MACHINE_CONTROL
+            enableScriptConsole &= !Lawn.MachineControl.GameBridge.ControlRun;
+#endif
+            if (enableScriptConsole)
             {
                 // The Linux port supports local mods without opening a network script console.
                 if (OperatingSystem.IsLinux()) LawnMod.IronPyInteractive.PyHub.Initialize();

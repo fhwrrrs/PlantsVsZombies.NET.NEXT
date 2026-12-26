@@ -49,6 +49,14 @@ namespace LAWN
                 Console.Error.WriteLine("Cannot use the requested save directory: " + e.Message);
                 return 2;
             }
+#if PVZ_MACHINE_CONTROL
+            if (args[(int)CommandLineArgumentType.MachineControl] != null &&
+                !Lawn.MachineControl.GameBridge.Start())
+            {
+                Console.Error.WriteLine("Machine control needs redirected stdin and stdout from a local parent process.");
+                return 2;
+            }
+#endif
             game.Run();
             return 0;
         }
@@ -63,6 +71,11 @@ namespace LAWN
                 if (arg.Length != 2) PrintHelpAndExit();
                 switch (arg[0])
                 {
+#if PVZ_MACHINE_CONTROL
+                case "-machine-control" when arg[1] == "stdio-v1":
+                    args[(int)CommandLineArgumentType.MachineControl] = true;
+                    break;
+#endif
                 case "-storage":
                     args[(int)CommandLineArgumentType.Storage] = arg[1];
                     break;
@@ -80,6 +93,9 @@ namespace LAWN
             static void PrintHelpAndExit()
             {
                 Console.WriteLine($"Usage: {AppDomain.CurrentDomain.FriendlyName} [-storage=<path>] [-ironpyport=<port>]");
+#if PVZ_MACHINE_CONTROL
+                Console.WriteLine("  -machine-control=stdio-v1: Enable bounded game inputs on inherited stdin/stdout only.");
+#endif
                 Console.WriteLine("  -storage: Save root (relative to the launch directory). Overrides JSON for this run; default is the program directory.");
                 Console.WriteLine("  -ironpyport: Port to use for the IronPython interactive console. Defaults to 8080.");
                 Environment.Exit(0);
@@ -90,6 +106,7 @@ namespace LAWN
         {
             Storage,
             IronPyInteractivePort,
+            MachineControl,
             NumArgs
         }
     }

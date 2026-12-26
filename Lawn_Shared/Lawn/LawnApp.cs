@@ -1763,6 +1763,9 @@ namespace Lawn
                 {
                     mBoard.ProcessDeleteQueue();
                 }
+#if PVZ_MACHINE_CONTROL
+                MachineControl.GameBridge.Instance?.BeforeUpdate(this);
+#endif
                 base.UpdateFrames();
                 if (mLoadingThreadCompleted && mEffectSystem != null)
                 {
