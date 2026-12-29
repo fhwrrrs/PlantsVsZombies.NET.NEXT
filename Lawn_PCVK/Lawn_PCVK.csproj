@@ -4,7 +4,7 @@
         <!-- The normal Windows game must not open a developer console. -->
         <OutputType Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(Configuration)' == 'Release'">WinExe</OutputType>
 		<TargetFramework>net10.0</TargetFramework>
-		<DefineConstants>LAWNMOD;DESKTOP_VULKAN</DefineConstants>
+		<DefineConstants>PVZ_MACHINE_CONTROL;LAWNMOD;DESKTOP_VULKAN</DefineConstants>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<PublishReadyToRun>false</PublishReadyToRun>
 		<TieredCompilation>false</TieredCompilation>

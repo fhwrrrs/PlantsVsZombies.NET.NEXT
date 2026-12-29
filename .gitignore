@@ -360,3 +360,8 @@ Contents
 
 # Optional locally built desktop Vulkan renderer (never distribute by staging this directory).
 /artifacts/desktop-vulkan/
+
+# User-supplied inputs and local QA evidence are not for distribution.
+/tests/machine-control/FogCobless2000/fe-toolkit.txt
+/tests/machine-control/FogCobless2000/fe-website.txt
+/tools/avz-next/temporal-strategy-port/converter-evidence.json

@@ -28,6 +28,10 @@ namespace Lawn
 
         internal BoardSaveStore CurrentBoardSaveStore() => BoardSaveStoreFor(mGameMode);
 
+#if PVZ_AVZ_PRIVATE_COMPAT
+        internal BoardSaveStore PrivateNativeRingStore(GameMode mode) => BoardSaveStoreFor(mode);
+#endif
+
         private BoardSaveStore BoardSaveStoreFor(GameMode mode) => new(applicationStoragePath,
             LawnCommon.GetSavedGameName(mode, (int)mPlayerInfo.mId));
 
@@ -76,7 +80,7 @@ namespace Lawn
             }
         }
 
-        private bool TryLoadSource(BoardSaveSource source, out string error)
+        private bool TryLoadSource(BoardSaveSource source, out string error, bool observePrivateNormal=false)
         {
             byte[] bytes;
             try { bytes = CurrentBoardSaveStore().Read(source); }
@@ -87,8 +91,16 @@ namespace Lawn
             }
             // Only replace the live board once the caller chose a snapshot and
             // the complete file could actually be opened.
+#if PVZ_AVZ_PRIVATE_COMPAT
+            bool observe=observePrivateNormal&&source==BoardSaveSource.Normal&&
+                Lawn.MachineControl.GameBridge.PreparePrivateLegacyInitialLoad(this,CurrentBoardSaveStore(),bytes);
+#endif
             MakeNewBoard(preserveStoredGame: true);
-            if (mBoard.TryLoadBoardBytes(bytes, out error))
+            bool loaded=mBoard.TryLoadBoardBytes(bytes, out error);
+#if PVZ_AVZ_PRIVATE_COMPAT
+            if(observe)Lawn.MachineControl.GameBridge.ObservePrivateLegacyInitialLoad(this,mBoard,bytes,loaded);
+#endif
+            if (loaded)
             {
                 mBoardResult = BoardResult.None;
                 mFirstTimeGameSelector = false;
@@ -107,7 +119,7 @@ namespace Lawn
                 return false;
             string error = null;
             if (ExistsOrCannotBeRead(CurrentBoardSaveStore(), BoardSaveSource.Normal)
-                && TryLoadSource(BoardSaveSource.Normal, out error))
+                && TryLoadSource(BoardSaveSource.Normal, out error, observePrivateNormal: !resumeBackground))
             {
                 if (resumeBackground)
                 {

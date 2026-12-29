@@ -934,6 +934,10 @@ namespace Sexy
             mLastInputUpdateCnt = mUpdateCnt;
             if (key >= KeyCode.Unknown && key < (KeyCode)255)
             {
+                #if PVZ_MACHINE_CONTROL
+                if(!mKeyDown[(int)key] && mFocusWidget is Lawn.Board board)
+                    Lawn.MachineControl.GameBridge.ObserveBoardKey(board,key);
+#endif
                 mKeyDown[(int)key] = true;
             }
             if (mFocusWidget != null)

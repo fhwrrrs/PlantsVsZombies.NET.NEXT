@@ -871,6 +871,9 @@ namespace Lawn
                 {
                     mBoard.GrantAchievement(AchievementId.ACHIEVEMENT_POPCORN_PARTY, true);
                 }
+#if PVZ_MACHINE_CONTROL
+                Lawn.MachineControl.GameBridge.ObserveCobImpact(this);
+#endif
                 DoImpact(null);
                 return;
             }

@@ -1,0 +1,24 @@
+--- Program.cs
++++ Program.cs
+@@ -13,7 +13,7 @@
+ class LatePool : Sexy.Main {
+   bool make,named,opened,planted,written,loaded;
+   string kind,root; long next;
+-  int pickedSeed=-1, previous=-1, peak=0, projectileCount=0, hits=0;
++  int pickedSeed=-1, previous=-1, peak=0, projectileCount=0, hits=0, shortAnchor=-1;
+   readonly HashSet<Projectile> seen=new();
+   readonly HashSet<Zombie> seenZ=new();
+   readonly Stopwatch watch=Stopwatch.StartNew();
+@@ -91,6 +91,12 @@
+     foreach(var p in b.mProjectiles.Where(p=>p.mProjectileType==ProjectileType.Cobbig))if(seen.Add(p)){projectileCount++;Console.WriteLine($"LATEQA FLIGHT {projectileCount} tick={b.mMainCounter} row={p.mCobTargetRow+1} x={p.mCobTargetX}");}
+     foreach(var p in seen.Where(p=>p.mDead||!b.mProjectiles.Contains(p)).ToArray()){hits++;seen.Remove(p);}
+     if(b.mCurrentWave!=previous){Console.WriteLine($"LATEQA WAVE {b.mCurrentWave} tick={b.mMainCounter} alive={alive.Length} actual={Types(alive)}");previous=b.mCurrentWave;}
++    // PRIVATE QA guard: first wave-20 group only. No repeated long game.
++    if(b.mCurrentWave==20&&shortAnchor<0)shortAnchor=b.mMainCounter;
++    if(shortAnchor>=0&&b.mMainCounter>=shortAnchor+310){
++      Console.WriteLine($"LATEQA SHORT_CAP anchor={shortAnchor} tick={b.mMainCounter}");
++      written=true;Exit();return;
++    }
+     if(a.mGameScene==GameScenes.ZombiesWon||b.mChallenge.mSurvivalStage>99||b.mNextSurvivalStageCounter>0||(b.mCurrentWave==20&&b.mBoardFadeOutCounter>=0)){
+       Console.WriteLine($"LATEQA TERMINAL outcome={(a.mGameScene==GameScenes.ZombiesWon?"lost":"stage-transition")} scene={a.mGameScene} stage={b.mChallenge.mSurvivalStage} wave={b.mCurrentWave} flags={b.GetSurvivalFlagsCompleted()} tick={b.mMainCounter} peak={peak} seen={seenZ.Count} actual={Types(seenZ)} flights={projectileCount} disposed={hits} cobs={b.mPlants.Count(p=>!p.mDead&&p.mSeedType==SeedType.Cobcannon)} elapsed={watch.Elapsed.TotalSeconds:F2}");
+       written=true;Exit();

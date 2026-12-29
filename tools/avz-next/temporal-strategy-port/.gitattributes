@@ -1,0 +1,2 @@
+# Keep the distributed first-party template byte-identical on Windows and Unix.
+temporal_port.h text eol=lf

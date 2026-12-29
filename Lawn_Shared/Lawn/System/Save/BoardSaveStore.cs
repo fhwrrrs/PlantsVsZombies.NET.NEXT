@@ -65,6 +65,9 @@ namespace Lawn
             if (bytes.Length is < 16 or > MaximumBytes)
                 throw new InvalidDataException("The serialized board has an invalid size.");
             string target = PathFor(source);
+#if PVZ_AVZ_PRIVATE_COMPAT
+            if(Lawn.MachineControl.GameBridge.PrivateSavePathReadOnly(target)){Console.WriteLine("PVZ_PRIVATE_SAVE suppressed board store");return;}
+#endif
             string folder = Path.GetDirectoryName(target);
             Directory.CreateDirectory(folder);
             string temp = target + ".tmp-" + Guid.NewGuid().ToString("N");
@@ -96,6 +99,9 @@ namespace Lawn
         // mutating or overwriting them. Restore any files moved before a failure.
         public void ArchiveForNewGame()
         {
+#if PVZ_AVZ_PRIVATE_COMPAT
+            if(Lawn.MachineControl.GameBridge.PrivateSavePathReadOnly(normal))throw new IOException("Private debug save is read-only");
+#endif
             var present = new List<string>();
             foreach (var source in Enum.GetValues<BoardSaveSource>())
             {
@@ -135,6 +141,9 @@ namespace Lawn
 
         public void ClearCompletedSlot()
         {
+#if PVZ_AVZ_PRIVATE_COMPAT
+            if(Lawn.MachineControl.GameBridge.PrivateSavePathReadOnly(normal)){Console.WriteLine("PVZ_PRIVATE_SAVE suppressed completed-slot deletion");return;}
+#endif
             foreach (var source in Enum.GetValues<BoardSaveSource>())
             {
                 try { File.Delete(PathFor(source)); }

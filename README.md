@@ -1,8 +1,12 @@
 # PlantsVsZombies.net
 
+[AvZ C++ 中文快速入门：转换、编译、运行与验收](tools/avz-next/QUICKSTART.zh-CN.md)
+
 [→English Version←](./README.en.md)
 
 [中文Wiki](https://github.com/Mewnojs/PlantsVsZombies.NET/wiki)
+
+**实验分支：** [本机键控 API、Python 示例与验证方法](tools/machine-control/README.md)（默认关闭）
 
 #### 介绍
 C#写就的植物大战僵尸手机版，现移植至PC端并作为开源项目提交

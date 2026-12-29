@@ -164,6 +164,9 @@ namespace Lawn
         public bool mPosScaled;
 
         protected int id;
+#if PVZ_MACHINE_CONTROL
+        internal int ControlId => id;
+#endif
 #if DESKTOP_VULKAN
         internal int TemporalGenerationId => id;
 #endif
