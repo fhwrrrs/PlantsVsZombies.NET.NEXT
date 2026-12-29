@@ -1,4 +1,6 @@
-# NEXT AvZ 源码兼容实验（阶段三；仅限独立支线）
+# NEXT AvZ 源码兼容：阶段三历史基线与后续验证
+
+当前构建、转换与运行步骤请从 [AvZ C++ 中文快速入门](QUICKSTART.zh-CN.md) 开始。以下阶段三记录保留作历史对照。
 
 目标是让原 AvZ C++ 源程序不改或少改地驱动 NEXT，并让实时控制器也能合法操作同一游戏。**本版不是完整 AvZ 1 或 AvZ 2 运行环境。** 不给原游戏加载 DLL，不支持原游戏的进程内地址、插件 ABI 或注入。普通游戏不创建控制器；v1 的命令、默认启动和协议前缀不变。本实验只针对桌面 GL/Vulkan。
 
@@ -7,7 +9,7 @@
 |来源|语言和定位|本阶段凭据 / 未通过项|
 |---|---|---|
 |用户原件 classic12.cpp、PD+ICE2+PSD=1.cpp|AvZ 1 风格的 C++，入口 Script；两者均用预设刷怪、选卡和炮序，后者还用存冰、冰三和小数落点|两份不改源码即可编译和链接，不将原件收进仓库。普通选卡、波次操作、匹配的炮和冰库子集已经实测；**两份仍不能原样整阵运行**：指定出怪、精确改冰时间及原程序隔离等仍受限制；已有有限声明式重复。不支持的功能明确报错，不空操作。|
-|[夜间泳池智能无炮](https://github.com/TemporalShards/PvZ-Intelligent-Cobless-script/tree/11217f6d6be5396e361edb6ac92584f47ee06297)|AvZ 2.8.2 / 241030；AScript、ATime/AConnect、协程、逐时刻判断、GetZombieAbscissas 2024‑01‑29；Reisen/mod 可选|从原件按字节抽取的7个完整函数已过 C++23 语法检查；另3个保留明确编译缺口。整套 FE 仍未能编译/运行。独立自写 C++20 条件/协程在普通游戏实测，不等于原作者报告的整阵战绩。|
+|[夜间泳池智能无炮](https://github.com/TemporalShards/PvZ-Intelligent-Cobless-script/tree/11217f6d6be5396e361edb6ac92584f47ee06297)|AvZ 2.8.2 / 241030；AScript、ATime/AConnect、协程、逐时刻判断、GetZombieAbscissas 2024‑01‑29；Reisen/mod 可选|阶段三历史基线：7 个函数通过语法检查，另 3 个有缺口，当时没有整阵运行。R4.2 已用固定版本原件，经专用转换器移植后在 Windows 实机完成一次自然 20 波并进入同盘下一轮。这不是原版 DLL/插件 ABI 兼容或任意种子保证；原 TEST 存档回滚、原加速与任意地址读写仍不支持。见[复现入口与实测范围](QUICKSTART.zh-CN.md)。|
 |[泳池蟒蛇钟无炮](https://www.bilibili.com/opus/1116098306184839170)（[专栏入口](https://www.bilibili.com/read/cv43147850/)）|作者ココアお姉ちゃん用 **Python 3.9 + pvzscripts**，在 Steam 1.2.0.1096 验证；换到 1051 首波舞王可能不同|有很好的行为验收价值：按阵容判局、管冰和咖啡豆周转、换卡、补阵。不是 AvZ C++ 的编译样例，也不直接导入原作内存读取代码。|
 |[从零开始学键控](https://www.bilibili.com/opus/667180206918729730)、[作者入门](https://www.pvz1.com/avz/basic/start.html)、[卡片](https://www.pvz1.com/avz/basic/card.html)、[时序](https://www.pvz1.com/avz/basic/time_rule.html)|作者入门明确针对 AvZ 1 221001。注意“第 n 个卡槽”不等于“编号为 n 的植物”|这是公开语义对照；不伪造 __AVZ_VERSION__。|
 |[AvZ](https://github.com/vector-wlc/AsmVsZombies)、[AvZLib](https://github.com/AsmVsZombies/AvZLib)、[AvZScript](https://github.com/qrmd0/AvZScript)|框架、插件与样例是三种不同的兼容面|仅参照用户写法/公开文档独立实现；不打包此外部实现和未经授权的游戏资源。|
