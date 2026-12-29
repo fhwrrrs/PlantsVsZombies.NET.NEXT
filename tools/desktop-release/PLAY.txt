@@ -1,0 +1,19 @@
+PvZ NEXT · 桌面正式版 / Desktop release
+
+1. 把整个压缩包解压到自己可写的文件夹，不要在压缩包中直接运行，也别覆盖旧测试版。
+2. 将你合法持有的、与 PvZ.NET GL 版匹配的整个 Content 文件夹复制到程序旁边，保留全部子目录和文件名大小写。正确结构：
+      Lawn.exe（Windows）或 Lawn（Linux）
+      Content/resources.xml
+      Content/fonts/Arial.xnb
+   不要放成 Content/Content/，也不能用原版 main.pak、单独的 resources.xml 或 DX 资源代替。
+3. Windows 双击 Lawn.exe；Linux 文件管理器打开可执行文件 Lawn（终端等价命令：./Lawn）。程序直接进入正常游戏，无需命令行、调试启动器或单独安装 .NET。
+4. 需要 64 位 x86 系统及可用的 Vulkan 图形驱动/桌面。Linux 需要常规 glibc 桌面环境。默认存档在解压目录内，请保留和备份个人数据；不要在只读目录运行。
+
+可选图形功能：Windows 版带有自动检测支持的 Vulkan 引擎。默认使用原生渲染；没有相应官方运行库或设备不支持时，设置中不会显示那项超分/插帧。无需这些可选功能也能正常玩。Linux 版使用原生 Vulkan。详细组件与放置路径见 OPTIONAL-GRAPHICS.md。包内没有原作游戏素材、存档或显卡厂商的可选运行库。
+
+1. Extract the entire archive to a fresh, writable folder. Do not run it from the archive or overwrite an older test build.
+2. Place your own lawfully obtained, matching PvZ.NET GL Content folder next to the executable. Preserve all directories and case. Check that Content/resources.xml and Content/fonts/Arial.xnb exist; neither a loose manifest, Content/Content/, DX assets nor the original main.pak is a substitute.
+3. Open Lawn.exe on Windows or the executable Lawn on Linux (equivalent: ./Lawn). Normal gameplay starts directly. No .NET runtime installation or debug launcher is needed.
+4. Requires an x86-64 desktop and a working Vulkan driver; Linux uses a standard glibc desktop environment. The default save location is within the extracted folder; keep backups.
+
+Optional graphics: Windows detects compatible, official vendor runtimes. Unsupported or absent providers are hidden; ordinary native Vulkan works without them. Linux uses native Vulkan. See OPTIONAL-GRAPHICS.md for component names and layout. Original game content, player saves and optional vendor runtime DLLs are not distributed.

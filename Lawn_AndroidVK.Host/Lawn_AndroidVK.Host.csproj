@@ -4,9 +4,9 @@
     <SupportedOSPlatformVersion>29.0</SupportedOSPlatformVersion>
     <OutputType>Exe</OutputType>
     <ApplicationId>net.pvznext.lawnvk</ApplicationId>
-    <ApplicationTitle>PvZ .NET Vulkan</ApplicationTitle>
-    <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationTitle>PvZ NEXT</ApplicationTitle>
+    <ApplicationVersion>140</ApplicationVersion>
+    <ApplicationDisplayVersion>0.14.0</ApplicationDisplayVersion>
     <AndroidPackageFormats>apk</AndroidPackageFormats>
     <AndroidManifest>AndroidManifest.xml</AndroidManifest>
     <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
@@ -22,6 +22,8 @@
     <PvzVulkanArtifacts Condition="'$(PvzVulkanArtifacts)' == ''">$(MSBuildProjectDirectory)/../artifacts/android-vulkan</PvzVulkanArtifacts>
   </PropertyGroup>
   <ItemGroup>
+    <AndroidAsset Include="../tools/android-vulkan-native/licenses/*.txt" Link="Assets/licenses/%(Filename)%(Extension)" />
+    <AndroidAsset Include="../LICENSE;../LICENSE-MIT;../LICENSE-NEXT" Link="Assets/licenses/%(Filename)%(Extension)" />
     <ProjectReference Include="../Lawn_AndroidVK/Lawn_AndroidVK.csproj" />
     <Reference Include="MonoGame.Framework">
       <HintPath>$(PvzVulkanArtifacts)/MonoGame.Framework.dll</HintPath>

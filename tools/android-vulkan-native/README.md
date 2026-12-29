@@ -28,6 +28,10 @@ No platform is installed and no signing is performed by these build scripts.
     export PVZ_VK_DEPS=/path/to/prepared-source-trees
     export ANDROID_NDK_HOME=/path/to/android-ndk-r30
     export PVZ_VK_OUT=/path/to/build-output
+    # Generate the six built-in Vulkan effect headers in upstream/native/monogame/vulkan/
+    # using that pinned MonoGame checkout's BuildShadersVulkanTask (Vulkan mgfxc),
+    # or supply the exact precompiled headers from the same MonoGame 3.8.6.1 release.
+    # These are engine shaders, not game resources.
     bash build-native.sh
     bash build-framework.sh
 

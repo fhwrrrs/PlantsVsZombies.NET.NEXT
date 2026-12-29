@@ -110,6 +110,19 @@ public static class ContentImport
         }
     }
 
+    // Accept an already placed GL Content/ without copying it, changing its files
+    // or depending on Android's restricted shared directory access.
+    public static string? Placed(string? packageFiles)
+    {
+        if(string.IsNullOrEmpty(packageFiles))return null;
+        try
+        {
+            return Required.All(rel=>new FileInfo(Path.Combine(packageFiles,rel)) is {Exists:true,Length:>0})
+                ? packageFiles : null;
+        }
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException){return null;}
+    }
+
     public static string? Active(string privateContentStore)
     {
         var pointer=Path.Combine(privateContentStore,"active.txt");

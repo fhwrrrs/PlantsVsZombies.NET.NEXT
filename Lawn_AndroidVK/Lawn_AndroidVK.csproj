@@ -13,7 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="MonoGame.Framework"><HintPath>$(PvzVulkanArtifacts)/MonoGame.Framework.dll</HintPath></Reference>
-    <Compile Include="AndroidVulkanBridge.cs;AndroidLawnEntry.cs;AndroidImeDispatch.cs;AndroidSceneViewport.cs" />
+    <Compile Include="AndroidVulkanBridge.cs;AndroidLawnEntry.cs;AndroidLanguagePolicy.cs;AndroidImeDispatch.cs;AndroidSceneViewport.cs" />
     <Compile Include="../Lawn_PCGL/**/*.cs" Exclude="../Lawn_PCGL/PlantsVsZombies.cs;../Lawn_PCGL/Audio/DesktopGlVorbisCompatibility.cs;../Lawn_PCGL/obj/**;../Lawn_PCGL/bin/**" />
     <PackageReference Include="FontStashSharp.MonoGame" Version="1.3.6" />
     <PackageReference Include="Lidgren.Network.Core2" Version="1.0.0" />

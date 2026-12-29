@@ -16,6 +16,14 @@ The whole project comprises of three parts, which are *Lawn*, *Sexy*, and *Sexy.
 
 #### Installation
 
+**Ready-to-play release packages (recommended)**: download the Vulkan build for your platform from [Releases](https://github.com/fhwrrrs/PlantsVsZombies.NET.NEXT/releases). No original game content or player saves are distributed; supply your own lawfully obtained, matching PvZ.NET GL content.
+
+- Windows/Linux: extract the entire archive, place the `Content` folder beside `Lawn.exe` / `Lawn` (including `Content/resources.xml`), and launch. No compilation or separate .NET installation is required. See the included `PLAY.txt`.
+- Android ARM64: sign the unsigned APK yourself and install it using Android's standard installation procedure. Place matching `Content` in the application's app-specific directory, or select a ZIP containing a root `Content/` folder on first launch. The game opens directly when valid resources are available. See the [Android Vulkan installation guide](Lawn_AndroidVK.Host/README.md).
+- Optional super resolution/frame generation requires compatible hardware and lawfully obtained official runtime files. Unsupported features are hidden. DLSS 5 is not included.
+
+**Building from source**:
+
 1.  Clone into local, use VS2026 with .NET SDK 10 to open the slnx file;
 2.	Extract game contents (not included in this repo, see [contacts](####Contacts)) into the content directory;
 	- For PCDX/PCGL version: extract into `Lawn_PCGL/Content` or `Lawn_PCDX/Content`
