@@ -56,11 +56,13 @@ class Check
         var io=new StdioChannel();
         using var input = new StringReader(new string('a',300)+"\nstate\r\nstate 8\n");
         using var output=new StringWriter();
+        output.Write("native-log-without-newline");
         var t=Task.Run(()=>io.Run(input,output)); var until=DateTime.UtcNow.AddSeconds(5);
         while(!t.IsCompleted && DateTime.UtcNow<until) { io.Poll(Ask); Thread.Yield(); }
         Eq(t.IsCompleted,true); Eq(io.Ended,true);
-        var lines=output.ToString().Split('\n',StringSplitOptions.RemoveEmptyEntries);
-        Eq(lines.Length,3); Eq(lines.All(l=>l.StartsWith(StdioChannel.Prefix)),true);
+        var lines=output.ToString().Split('\n').Select(l=>l.TrimEnd('\r')).Where(l=>l.Length>0).ToArray();
+        Eq(lines.Length,4); Eq(lines[0],"native-log-without-newline");
+        lines=lines.Skip(1).ToArray(); Eq(lines.All(l=>l.StartsWith(StdioChannel.Prefix)),true);
         Eq(JsonDocument.Parse(lines[0].Substring(8)).RootElement.GetProperty("error").GetString(),"invalid-line");
         Eq(JsonDocument.Parse(lines[2].Substring(8)).RootElement.GetProperty("state").GetProperty("page").GetInt32(),8);
         Console.WriteLine($"PASS: {count} checks; full queue, FIFO, 284 retention cycles, transport and board lifecycle.");

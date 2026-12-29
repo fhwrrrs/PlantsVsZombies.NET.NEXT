@@ -759,7 +759,13 @@ namespace Lawn
                     || (mGameScene == GameScenes.ZombiesWon && mBoardResult == BoardResult.Lost)
                     || mBoardResult is BoardResult.Won or BoardResult.Cheat))
                 {
+#if PVZ_AVZ_PRIVATE_COMPAT
+                    Lawn.MachineControl.GameBridge.PreparePrivateNativeLossRemoval(this,mBoard);
+#endif
                     ClearCompletedBoardSave();
+#if PVZ_AVZ_PRIVATE_COMPAT
+                    Lawn.MachineControl.GameBridge.ObservePrivateNativeLossRemoval(this,mBoard);
+#endif
                 }
                 mBoard.DisposeBoard();
                 mWidgetManager.RemoveWidget(mBoard);
@@ -1454,6 +1460,10 @@ namespace Lawn
 
         public override void ButtonDepress(int theId)
         {
+#if PVZ_AVZ_PRIVATE_COMPAT
+            if(Lawn.MachineControl.GameBridge.HandlePrivateNoSaveExitButton(this,theId))
+                return;
+#endif
             if (theId % 10000 >= 2000 && theId % 10000 < 3000)
             {
                 int num = theId - 2000;
@@ -3590,6 +3600,9 @@ namespace Lawn
 #endif
             GlobalStaticVars.g.BeginFrame();
             this.mWidgetManager.DrawScreen();
+#if PVZ_MACHINE_CONTROL
+            MachineControl.GameBridge.Instance?.DrawHud(GlobalStaticVars.g);
+#endif
             if (mDebugScreenEnabled)
                 DrawDebugInfo(gameTime);
             GlobalStaticVars.g.EndFrame();

@@ -1,5 +1,7 @@
 # PlantsVsZombies.net
 
+[AvZ C++ 中文快速入门：转换、编译、运行与验收](tools/avz-next/QUICKSTART.zh-CN.md)
+
 [→English Version←](./README.en.md)
 
 [中文Wiki](https://github.com/Mewnojs/PlantsVsZombies.NET/wiki)

@@ -933,6 +933,13 @@ namespace Sexy
             return widgetAtHelper;
         }
 
+#if PVZ_MACHINE_CONTROL
+        // Same child hit test used by ordinary ScrollWidget input. No scrolling
+        // or button dispatch occurs here; the caller still uses WidgetManager.
+        internal bool ControlHitChild(Widget child,int localX,int localY) =>
+            mClient!=null&&mClientLastDown==null&&localX>=0&&localX<mWidth&&localY>=0&&localY<mHeight&&
+            ReferenceEquals(GetClientWidgetAt(localX,localY),child);
+#endif
         public CGPoint GetScrollOffset()
         {
             return mScrollOffset;

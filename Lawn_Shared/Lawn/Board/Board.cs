@@ -847,6 +847,9 @@ namespace Lawn
                         DrawCursorOverlay(g);
                         break;
                     case RenderObjectType.Fog:
+#if PVZ_AVZ_PRIVATE_COMPAT
+                        if(!Lawn.MachineControl.GameBridge.PrivateScopedFlag(this,2))
+#endif
                         DrawFog(g);
                         break;
                     case RenderObjectType.Storm:
@@ -980,6 +983,9 @@ namespace Lawn
 
         public void SaveGame(string theFilePath)
         {
+#if PVZ_AVZ_PRIVATE_COMPAT
+            if(Lawn.MachineControl.GameBridge.PrivateScopedFlag(this,1)){Console.WriteLine("PVZ_PRIVATE_SAVE suppressed Board.SaveGame");return;}
+#endif
             var store = new BoardSaveStore(mApp.applicationStoragePath, theFilePath);
             if (!GlobalMembersSaveGame.TryWriteBoard(this, store, BoardSaveSource.Normal, out string error))
                 mApp.QueueBoardSaveError(error);
@@ -1996,7 +2002,7 @@ namespace Lawn
                 return;
             }
             HitResult theHitResult;
-            MouseHitTest(x, y, out theHitResult, false);
+            MousePressHitTest(x, y, out theHitResult, isTouch);
             if (mChallenge.MouseDown(x, y, theClickCount, theHitResult))
             {
                 return;
@@ -3670,6 +3676,9 @@ namespace Lawn
         internal bool TrySaveManually(out string error)
         {
             error = null;
+#if PVZ_AVZ_PRIVATE_COMPAT
+            if(Lawn.MachineControl.GameBridge.PrivateScopedFlag(this,1)){Console.WriteLine("PVZ_PRIVATE_SAVE suppressed manual board save");return true;}
+#endif
             if (!NeedSaveGame() || mApp.BoardSaveChoicePending)
                 return true;
             ClearCursor();
@@ -3682,6 +3691,10 @@ namespace Lawn
             var store = mApp.CurrentBoardSaveStore();
             if (!GlobalMembersSaveGame.TryWriteBoard(this, store, BoardSaveSource.Normal, out error))
                 return false;
+#if PVZ_AVZ_PRIVATE_COMPAT
+            if (mNextSurvivalStageCounter == 1)
+                Lawn.MachineControl.GameBridge.ObservePrivateNaturalRoundSave(this, store);
+#endif
             Debug.Log(DebugType.Info, $"{GetType()}: Saved gamemode {mApp.mGameMode} ({(int)mApp.mGameMode}:{mLevel})");
             if (mApp.IsLastStandPoolEndless())
                 mApp.RecordLastStandPoolBest(mChallenge.mSurvivalStage);
@@ -3698,6 +3711,9 @@ namespace Lawn
 
         internal void UpdateAutomaticSnapshot()
         {
+#if PVZ_AVZ_PRIVATE_COMPAT
+            if(Lawn.MachineControl.GameBridge.PrivateScopedFlag(this,1))return;
+#endif
             // Count real game-host updates, not accelerated Board updates, and
             // wait for a stable gameplay boundary without changing the cursor.
             bool active = NeedSaveGame() && !mPaused && mApp.GetDialogCount() == 0
@@ -4106,7 +4122,16 @@ namespace Lawn
             }
         }
 
+        // Only an actual desktop press that is aiming a selected cob can ignore
+        // a pickup. Hover/drag, seed-bank touch semantics and other tools retain
+        // their existing paths. Android sends touches through TouchBegan/Ended.
+        internal bool MousePressHitTest(int x, int y, out HitResult hit, bool touchPress)
+            => MouseHitTestCore(x, y, out hit, false, false, !touchPress);
+
         public bool MouseHitTest(int x, int y, out HitResult theHitResult, bool posScaled, bool isTouch = false)
+            => MouseHitTestCore(x, y, out theHitResult, posScaled, isTouch, false);
+
+        private bool MouseHitTestCore(int x, int y, out HitResult theHitResult, bool posScaled, bool isTouch, bool desktopPress)
         {
             if (!posScaled)
             {
@@ -4166,8 +4191,9 @@ namespace Lawn
                 theHitResult.mObjectType = GameObjectType.Shovel;
                 return true;
             }
-            // in Touch, there is no condition.
-            //if (!isTouch && (mCursorObject.mCursorType == CursorType.Normal || mCursorObject.mCursorType == CursorType.Hammer)) 
+            // PC cob targets aim through dropped pickups. A touch over the same
+            // pickup intentionally still goes through the normal collection path.
+            if (!desktopPress || mCursorObject.mCursorType != CursorType.CobcannonTarget)
             {
                 Coin coin = null;
                 Coin coin2 = null;

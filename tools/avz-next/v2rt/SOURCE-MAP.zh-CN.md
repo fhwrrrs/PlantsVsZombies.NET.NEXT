@@ -1,0 +1,43 @@
+# AvZ NEXT 原版 C++ 源码转换器（阶段37）
+原始脚本不修改。转换器仅处理已明确的 token 形状，不碰注释、字符串、未知宏或任意内存地址，不声明原版 AvZ 版本。无法证明语义的部分明确报告，退出 2，不会静默删除源码。转出的文件仍需编译、审查和实测，不是 C++ 执行沙箱。
+
+## 使用
+```bash
+python tools/avz-next/v2rt/source_map.py /path/to/reviewed/source
+python tools/avz-next/v2rt/source_map.py /path/to/reviewed/source --adapt-observations --write-partial --out /new/path/next-source --report /new/path/map-report.json
+```
+默认仅报告。第二种命令是显式选择 NEXT 公开观测语义，保留原目录、输出新的目录（不得置于源树内）。报告列原文件及新文件 SHA256、每项变换原片段 SHA256、新表达式、位置、语义差异和未决诊断。源内仍有保守诊断或任何观察适配时返回 2，即需人工复核；未启用 `--write-partial` 时不产出不完整文件。未命中的陌生 C++ 结构不是安全证明。仅支持独立普通源文件/头文件树、UTF-8；预处理行拼接、符号链接和注释穿越等需人工处理；绝不把转换结果自动执行。
+
+## 已实现映射
+- 旧生存轮次的特定 MPtr/MRef 只读表达式 → `AGetMainObject()->SurvivalRound()`。原生命令需 `--fight-hooks --exact-sync --survival-round`。
+- 原版 UI 状态内存判断只在 `AOnExitFight` 内按明确已观察原因区分 `lost` 与 `survival-transition`，未确认退出时拒绝。不是任何场景全局 GameUi() 等价。
+- 原版 10.0/TickMs() 查询 → `AvZNext::RequestedHostPace()`，需要 `--script-pace --exact-sync`。返回宿主请求倍率不是物理 FPS；真实原生 tick 不跳跃。
+- 完整匹配的原私有动画索引三声明形状 → 当前公开 `AnimationPtr().CirculationRate()`，需要可见动画观测。阈值仍由原脚本、原脚本不同版动画时序仍需实测；不可见/过期报错。
+- 固定已审查的炮恢复助手体归一摘要 → 现有真实炮恢复 `AGetCobRecoverTime`，要 `--cobs --cob-cooldown`，采用 NEXT 真实冷却而非原版常数；不生成假补炮。
+- 原版最低版本 230501 条件 → 独立 `PVZ_NEXT_SOURCE_MAP_V1` 显式门槛，不假冒 AvZ2 版本。
+- 经典从 0 开始的整型循环计数器与容器 `size()` 比较 → 显式 C++ 整型通常算术转换，不改变变量类型或屏蔽警告；非整型 size 返回不通过编译。
+
+仍阻塞的原脚本即时 ACard 指针、aReplay 整局内存回放、未识别私有指针、未来出怪/计时器、直接删除/舞王与第三方 mod 明确提示。保存回滚/自动不保存退出也不是原生普通输入。后续应继续真实适配，不将受限语义改成空壳。
+
+## 回归
+```bash
+python tests/machine-control/AvZ2SourceMap/check.py
+python tests/machine-control/AvZ2SourceMap/matrix.py <pinned-AvZ.zip> <phase36-official.json> <out.json>
+python tests/machine-control/AvZ2SourceMap/live.py <native-release-game-dir> <isolated-maintenance-driver.dll> <dotnet>
+```
+14 条自研测试通过（严格C++23编译和真实SDK wire，含错误拒绝）。固定14份原文 SHA 与 phase36完全一致，外部源仅在新临时目录转换并编译/链接，未执行、未提交外部源。转换后8份语法和严警告链接通过（原文仍只6/14），诊断116→87，另6份编译仍阻塞；统计不等同于游戏兼容度。新增通过链接的 alterit__fe_97_no_cob 和 liang_yi 不代表可实际执行其原版自动回滚或强制出怪行为。
+
+自研旧表达式样例经过6项转换，GCC14.2 C++23严警告编译后真实NEXT GL游戏：独立预成泳池临时档普通选卡、真实tick1向日葵ACK planted、tick41仍见该植物，41帧逐tick无跳帧、41个原生round0观察；宿主0.1x→2x于tick21切换，20个tick实际2.135s与0.188s，无计时器更改。GL Release 从正式基线和阶段36树重建0错误；原始资源加载问题使用独立副本PNG RGBA转换核对像素一致，未改用户原资源。未测试真Windows/Android/Vulkan执行。外部原文可安全隔离执行仍未验证，不能宣布100%。
+
+## 阶段38：真正同步种植成功确认（不返回原版指针）
+新增 `AvZNext::ConfirmedCard(type-or-slot,row,col)`，必须显式开 `--confirmed-card --exact-sync`。C++回调仍在原生同一个持有 tick 时，宿主按原生普通鼠标操作执行 `sync nowop`，核对原生终结 ACK、真实 tick/epoch 及持有状态，然后才返回 bool。未协商、无有效观测、参数错误、持有 tick 丢失、ACK丢失/不一致均失败，不重试不确定点击。收到真实 `planted` 才返回 true，其他普通原生终结结果返回 false；`Ack(LastRequestId())` 可读确认结果和真实tick，但不提供 plantIdentity，不是 APlant*。整个当前 C++ 观察仍是操作前快照，下一次真实观察才改变对象。
+
+同帧先前合法普通 card/shovel/cardany/coffeeid 动作在同步请求前以原输入顺序提交，未观测先后不倒置；其他混合调度/绘图/收集配置前缀拒绝，而非默默重排。现有16动作/帧与原生持有时限仍限制；暂不与 card-proof/effect profile 混用，也不加入离线决策带。若点击已真实发生后才丢失租约，宿主报告失败并终止，不伪称点击未发生、不重做。
+
+转换器只在指针结果严格作为布尔判断的情形映射：直接 if/while 判断、与 nullptr 比较、局部 auto 变量唯一后续用途为 null 判断；另以完整函数体摘要和所有调用用途审查的一种原 lambda 指针返回改为 bool。未知指针解引用、存储仍报阻塞。需要显式 `--adapt-observations`，报告清楚 bool/native ACK 与原版指针的语义差异。
+
+真实GL独立预成泳池：原生tick1先普通铲除R2C3，连续5次确认种卡：向日葵 planted、同卡 seed-not-ready、未选炮 card-not-selected、泳池无荷叶 illegal-cell:NotOnWater、9号卡普通豌豆 planted。6/6真实终结回执全部同tick1；下一真实tick2旧坚果 ID825 已消失、向日葵 ID845 出现。确认前尚无铲除 ACK，确认后仍不改旧帧；无假指针。四次独立实机负例：主动撤销持有、超过2秒原生持有窗口、已真实发生点击后撤销持有（一次 actual click/真实植物存在但不给C++假成功回复）、不支持的调度前缀。另用stub模拟暂停/离场/ACK超时、错误epoch、错误ID、pending等，非物理用户切窗实测。
+
+测试：`tests/machine-control/AvZ2ConfirmedCard/check.py` 4组含多子项，`live.py` 真正序列，`negative.py` 4真实负例；源码转换17项、既有host9/菜单7/离线回放9全部通过。固定14份转换后依然8/14严格C++23语法+链接，但诊断87→83，新增解决3份脚本同步布尔用卡缺口；未运行第三方原文，未合并/推送/发布。其原始未改文件仍6/14；剩6份转换编译阻塞，重点私有回放/强制操作等。
+
+**当前运行安全边界（2026-12-28）：** 固定样本 alterit、artificialabyss、pokey8、shallow_dream、jing_dian_2 的活跃 SaveLoad/SL 路径包含原版文件滚动备份及覆盖，使用固定原版路径/档名。此前静态编译+链接矩阵只验证语法链接，绝不是允许执行这些原版文件操作；不要启动转换后仍含主动原版文件复制的脚本或把它指向玩家存档。完整原生历史恢复与随机延续不可据此宣称。专用显式拒绝现已提供，五个完整固定样本仅可进行编译审计，不允许输出可执行转换文件；隔离存档映射另行验证。详见 LEGACY-SAVE-RING-GATE.zh-CN.md。

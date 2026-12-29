@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><DefineConstants>PVZ_MACHINE_CONTROL</DefineConstants></PropertyGroup>
+ <ItemGroup><Compile Include="../../../Lawn_PCGL/MachineControl/DeckRoster.cs"/></ItemGroup>
+</Project>

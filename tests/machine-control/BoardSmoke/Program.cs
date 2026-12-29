@@ -14,11 +14,11 @@ class BoardSmoke : Sexy.Main
     bool named, started;
     static void Main(string[] args)
     {
-        if (args.Length != 1 || Directory.Exists(args[0])) throw new Exception("Supply a NEW disposable save path");
+        if ((args.Length != 1 && !(args.Length == 2 && args[1] == "v2")) || Directory.Exists(args[0])) throw new Exception("Supply a NEW disposable save path");
         using var game = new BoardSmoke();
         game.mGameConfig = new LawnGameConfig { mIronpythonEnabled = false, mStoragePath = Path.GetFullPath(args[0]) };
         var t = typeof(LawnApp).Assembly.GetType("Lawn.MachineControl.GameBridge", true);
-        if (!(bool)t.GetMethod("Start", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null,null))
+        if (!(bool)t.GetMethod(args.Length == 2 ? "StartV2" : "Start", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null,null))
             throw new Exception("Run with parent stdin/stdout pipes");
         game.Run();
     }

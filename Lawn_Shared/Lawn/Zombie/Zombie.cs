@@ -3051,6 +3051,11 @@ namespace Lawn
                 return;
             }
             mDroppedLoot = true;
+#if PVZ_AVZ_PRIVATE_COMPAT
+            // Suppress the death loot itself, not sun production or level awards.
+            if(Lawn.MachineControl.GameBridge.PrivateScopedFlag(mBoard,4))
+            {Console.WriteLine("PVZ_PRIVATE_LOOT suppressed type="+mZombieType);return;}
+#endif
             ZombieDefinition zombieDefinition = Zombie.GetZombieDefinition(mZombieType);
             int zombieValue = zombieDefinition.mZombieValue;
             if (mApp.IsLittleTroubleLevel() && RandomNumbers.NextNumber(4) != 0)
@@ -3435,6 +3440,100 @@ namespace Lawn
             }
             return result;
         }
+
+#if PVZ_MACHINE_CONTROL
+        // Observe only the horizontal coordinates of the existing collision
+        // rectangles. GetZombieRect() may populate the gameplay cache: never
+        // call it just to answer telemetry. If already cached, report exactly
+        // that rectangle; otherwise compute the same horizontal calculation.
+        // GetDrawPos/clip adjustments affect Y and height, not X or width.
+        internal (int AttackLeft,int AttackWidth,int HurtLeft,int HurtWidth) ObserveHorizontalCollision()
+        {
+            var attack=mZombieAttackRect;
+            if(mZombiePhase==ZombiePhase.PolevaulterInVault||mZombiePhase==ZombiePhase.DolphinInJump)
+                attack=new TRect(-40,0,100,115);
+            var hurt=mZombieRect;
+            if(IsWalkingBackwards())
+            {
+                attack.mX=mWidth-attack.mX-attack.mWidth;
+                hurt.mX=mWidth-hurt.mX-hurt.mWidth;
+            }
+            return (mX+attack.mX,attack.mWidth,
+                cachedZombieRectUpToDate?cachedZombieRect.mX:mX+hurt.mX,
+                cachedZombieRectUpToDate?cachedZombieRect.mWidth:hurt.mWidth);
+        }
+#endif
+
+#if PVZ_AVZ_PRIVATE_COMPAT
+        // Pure conditional forecast from native immutable animation tracks,
+        // not the original retail's hard-coded walk tables. It assumes no
+        // new collisions, status changes, lane changes, or animation switches.
+        // Never advances or queries a cache-mutating reanimation method.
+        internal bool TryEstimateNativeGroundMotion(int horizon,out float[] result)
+        {
+            result=null;
+            if(mZombieType==ZombieType.Zamboni)return TryEstimateNativeZamboniMotion(horizon,out result);
+            if(horizon<1||horizon>820||mDead||mBodyHealth<=0||mZombiePhase!=ZombiePhase.ZombieNormal||
+               mZombieType is not (ZombieType.Normal or ZombieType.TrafficCone or ZombieType.Pail or ZombieType.Door)||
+               !mHasHead||mInPool||mIsEating||mChilledCounter!=0||mIceTrapCounter!=0||mButteredCounter!=0||
+               IsWalkingBackwards()||ZombieNotWalking()||!mHasGroundTrack||!float.IsFinite(mScaleZombie)||mScaleZombie<=0)
+                return false;
+            var r=mBodyReanimID;
+            if(r==null||r.mDead||!r.mActive||r.mDefinition==null||r.mFrameCount<2||
+               r.mLoopType is not (ReanimLoopType.Loop or ReanimLoopType.LoopFullLastFrame)||
+               !float.IsFinite(r.mAnimRate)||r.mAnimRate<=0||!float.IsFinite(r.mAnimTime)||r.mAnimTime<0||r.mAnimTime>=1)
+                return false;
+            if(!r.TrackExists(Reanimation.ReanimTrackId__ground))return false;
+            int index=r.FindTrackIndex(Reanimation.ReanimTrackId__ground);
+            var track=r.mDefinition.mTracks[index].mTransforms;
+            int start=r.mFrameStart,count=r.mFrameCount,last=start+count-1;
+            if(start<0||last>=track.Length)return false;
+            float time=r.mAnimTime,x=mPosX,rate=r.mAnimRate,seconds=ReanimatorXnaHelpers.SECONDS_PER_UPDATE;
+            if(!float.IsFinite(x)||seconds<=0||!float.IsFinite(seconds))return false;
+            var path=new float[horizon+1];path[0]=x;
+            int span=r.mLoopType==ReanimLoopType.LoopFullLastFrame?count:count-1;
+            for(int i=1;i<=horizon;i++)
+            {
+                // Board.Update invokes native EffectSystem.Update before
+                // UpdateGameObjects. Replicate its loop time arithmetic only.
+                time+=seconds*rate/count;
+                while(time>=1f)time-=1f;
+                int before=Math.Min(last,(int)(start+span*time)),after=Math.Min(last,before+1);
+                float speed=(track[after].mTransX-track[before].mTransX)*seconds*rate*mScaleZombie;
+                x-=speed;if(!float.IsFinite(x)||!float.IsFinite(speed))return false;
+                path[i]=x;
+            }
+            result=path;return true;
+        }
+        // The native Zamboni updates its velocity curve before moving. A
+        // conditional prediction can reproduce that arithmetic without
+        // stepping the actual board or mutating ice/particles/actors.
+        private bool TryEstimateNativeZamboniMotion(int horizon,out float[] result)
+        {
+            result=null;
+            if(horizon<1||horizon>820||mDead||mBodyHealth<=0||mZombiePhase!=ZombiePhase.ZombieNormal||
+               mZombieHeight!=ZombieHeight.ZombieNormal||mInPool||mIsEating||mMindControlled||mBlowingAway||mFlatTires||
+               mChilledCounter!=0||mIceTrapCounter!=0||mButteredCounter!=0||IsWalkingBackwards()||ZombieNotWalking()||
+               mBodyReanimID==null||mBodyReanimID.mDead||!mBodyReanimID.mActive||!float.IsFinite(mPosX)||!float.IsFinite(mVelX)||mVelX<0)
+                return false;
+            var path=new float[horizon+1];float x=mPosX,velocity=mVelX;path[0]=x;
+            int offset=Constants.BOARD_EXTRA_ROOM;
+            for(int i=1;i<=horizon;i++)
+            {
+                float lawn=x-offset;
+                if(lawn>400f)
+                {
+                    float progress=((int)lawn-700)/-400f;
+                    velocity=progress<=0f?0.25f:progress>=1f?0.05f:(float)(0.25d+((double)0.05f-0.25d)*progress);
+                }
+                x-=velocity;
+                // Forecast not valid once natural home/game-over state can change.
+                if(!float.IsFinite(x)||x-offset<=-175f)return false;
+                path[i]=x;
+            }
+            result=path;return true;
+        }
+#endif
 
         public void UpdateZombieWalking()//3update
         {
@@ -4332,7 +4431,11 @@ namespace Lawn
                 num = 10;
             }
             //return mApp.mAppCounter % (num * num2) / num;     
+#if PVZ_AVZ_PRIVATE_COMPAT
+            return MachineControl.GameBridge.PrivateDancerClock(this,mBoard.mMainCounter) % (num * num2) / num;
+#else
             return mBoard.mMainCounter % (num * num2) / num;    // 修复女仆秘籍问题
+#endif
         }
 
         public void BungeeStealTarget()

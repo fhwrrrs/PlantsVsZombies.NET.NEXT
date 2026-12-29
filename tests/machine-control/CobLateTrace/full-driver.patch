@@ -1,0 +1,27 @@
+--- Program.cs
++++ Program.cs
+@@ -82,7 +82,7 @@
+     if(!loaded){
+       if(a.GetDialog(37) is LawnDialog cont){
+         if(b.mCurrentWave!=19||b.mChallenge.mSurvivalStage!=99||Classify(b.mZombieAllowed)!=kind||b.mPlants.Count(p=>!p.mDead&&p.mSeedType==SeedType.Cobcannon&&p.mState==PlantState.CobcannonReady)!=12)throw new Exception("reloaded slot disagrees");
+-        Console.WriteLine($"LATEQA RELOADED {kind} flags={b.GetSurvivalFlagsCompleted()} tick={b.mMainCounter} slots={b.mSeedBank.mNumPackets} seed={b.mBoardRandSeed} roster={Roster(b)}");
++        Console.WriteLine($"LATEQA RELOADED {kind} flags={b.GetSurvivalFlagsCompleted()} tick={b.mMainCounter} slots={b.mSeedBank.mNumPackets} seed={b.mBoardRandSeed} roster={Roster(b)} sun={b.mSunMoney} money={a.mPlayerInfo.mCoins}");
+         loaded=true;cont.ButtonDepress(0);
+       }return;
+     }
+@@ -92,7 +92,14 @@
+     foreach(var p in seen.Where(p=>p.mDead||!b.mProjectiles.Contains(p)).ToArray()){hits++;seen.Remove(p);}
+     if(b.mCurrentWave!=previous){Console.WriteLine($"LATEQA WAVE {b.mCurrentWave} tick={b.mMainCounter} alive={alive.Length} actual={Types(alive)}");previous=b.mCurrentWave;}
+     if(a.mGameScene==GameScenes.ZombiesWon||b.mChallenge.mSurvivalStage>99||b.mNextSurvivalStageCounter>0||(b.mCurrentWave==20&&b.mBoardFadeOutCounter>=0)){
+-      Console.WriteLine($"LATEQA TERMINAL outcome={(a.mGameScene==GameScenes.ZombiesWon?"lost":"stage-transition")} scene={a.mGameScene} stage={b.mChallenge.mSurvivalStage} wave={b.mCurrentWave} flags={b.GetSurvivalFlagsCompleted()} tick={b.mMainCounter} peak={peak} seen={seenZ.Count} actual={Types(seenZ)} flights={projectileCount} disposed={hits} cobs={b.mPlants.Count(p=>!p.mDead&&p.mSeedType==SeedType.Cobcannon)} elapsed={watch.Elapsed.TotalSeconds:F2}");
++      Console.WriteLine($"LATEQA TERMINAL outcome={(a.mGameScene==GameScenes.ZombiesWon?"lost":"stage-transition")} scene={a.mGameScene} stage={b.mChallenge.mSurvivalStage} wave={b.mCurrentWave} flags={b.GetSurvivalFlagsCompleted()} tick={b.mMainCounter} remaining={alive.Length} sun={b.mSunMoney} money={a.mPlayerInfo.mCoins} peak={peak} seen={seenZ.Count} actual={Types(seenZ)} flights={projectileCount} disposed={hits} cobs={b.mPlants.Count(p=>!p.mDead&&p.mSeedType==SeedType.Cobcannon)} elapsed={watch.Elapsed.TotalSeconds:F2}");
++      // Reuse the product's read-only status handler at the exact natural
++      // terminal update, before the process can disconnect its stdio channel.
++      var bridgeType=typeof(LawnApp).Assembly.GetType("Lawn.MachineControl.GameBridge",true);
++      var instance=bridgeType.GetProperty("Instance",BindingFlags.Static|BindingFlags.NonPublic).GetValue(null);
++      var state=bridgeType.GetMethod("CollectRequest",BindingFlags.Instance|BindingFlags.NonPublic)
++        .Invoke(instance,new object[]{"autocollect status"});
++      Console.WriteLine("LATEQA TERMINAL_COLLECT "+System.Text.Json.JsonSerializer.Serialize(state));
+       written=true;Exit();
+     }
+   }

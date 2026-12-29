@@ -1,5 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
+#if PVZ_REPLAY_QA
+using ParticleRandom=Sexy.RandomNumbers.QaParticles;
+#else
+using ParticleRandom=Sexy.RandomNumbers;
+#endif
 
 namespace Sexy.TodLib
 {
@@ -97,7 +102,7 @@ namespace Sexy.TodLib
             mScaleOverride = 1f;
             if (Definition.FloatTrackIsSet(ref mEmitterDef.mSystemDuration))
             {
-                float theInterp = RandomNumbers.NextNumber(1f);
+                float theInterp = ParticleRandom.NextNumber(1f);
                 mSystemDuration = (int)Definition.FloatTrackEvaluate(ref mEmitterDef.mSystemDuration, 0f, theInterp);
             }
             else
@@ -107,12 +112,12 @@ namespace Sexy.TodLib
             mSystemDuration = Math.Max(1, mSystemDuration);
             for (int i = 0; i < mEmitterDef.mSystemFieldCount; i++)
             {
-                mSystemFieldInterp[i, 0] = RandomNumbers.NextNumber(1f);
-                mSystemFieldInterp[i, 1] = RandomNumbers.NextNumber(1f);
+                mSystemFieldInterp[i, 0] = ParticleRandom.NextNumber(1f);
+                mSystemFieldInterp[i, 1] = ParticleRandom.NextNumber(1f);
             }
             for (int j = 0; j < 10; j++)
             {
-                mTrackInterp[j] = RandomNumbers.NextNumber(1f);
+                mTrackInterp[j] = ParticleRandom.NextNumber(1f);
             }
             Update();
         }
@@ -481,17 +486,17 @@ namespace Sexy.TodLib
             mParticleSystem.mParticleHolder.mParticles.Add(newTodParticle);
             for (int i = 0; i < mEmitterDef.mParticleFieldCount; i++)
             {
-                newTodParticle.mParticleFieldInterp[i, 0] = RandomNumbers.NextNumber(1f);
-                newTodParticle.mParticleFieldInterp[i, 1] = RandomNumbers.NextNumber(1f);
+                newTodParticle.mParticleFieldInterp[i, 0] = ParticleRandom.NextNumber(1f);
+                newTodParticle.mParticleFieldInterp[i, 1] = ParticleRandom.NextNumber(1f);
             }
             for (int j = 0; j < 16; j++)
             {
-                newTodParticle.mParticleInterp[j] = RandomNumbers.NextNumber(1f);
+                newTodParticle.mParticleInterp[j] = ParticleRandom.NextNumber(1f);
             }
-            float theInterp = RandomNumbers.NextNumber(1f);
-            float theInterp2 = RandomNumbers.NextNumber(1f);
-            float theInterp3 = RandomNumbers.NextNumber(1f);
-            float theInterp4 = RandomNumbers.NextNumber(1f);
+            float theInterp = ParticleRandom.NextNumber(1f);
+            float theInterp2 = ParticleRandom.NextNumber(1f);
+            float theInterp3 = ParticleRandom.NextNumber(1f);
+            float theInterp4 = ParticleRandom.NextNumber(1f);
             newTodParticle.mParticleDuration = (int)Definition.FloatTrackEvaluate(ref mEmitterDef.mParticleDuration, mSystemTimeValue, theInterp);
             newTodParticle.mParticleDuration = Math.Max(1, newTodParticle.mParticleDuration);
             newTodParticle.mParticleAge = 0;
@@ -500,14 +505,14 @@ namespace Sexy.TodLib
             newTodParticle.mParticleLastTimeValue = -1f;
             if (TodCommon.TestBit((uint)mEmitterDef.mParticleFlags, 6))
             {
-                newTodParticle.mParticleAge = RandomNumbers.NextNumber(newTodParticle.mParticleDuration);
+                newTodParticle.mParticleAge = ParticleRandom.NextNumber(newTodParticle.mParticleDuration);
             }
             else
             {
                 newTodParticle.mParticleAge = 0;
             }
             float num = Definition.FloatTrackEvaluate(ref mEmitterDef.mLaunchSpeed, mSystemTimeValue, theInterp2) * 0.01f;
-            float theInterp5 = RandomNumbers.NextNumber(1f);
+            float theInterp5 = ParticleRandom.NextNumber(1f);
             float num2;
             if (mEmitterDef.mEmitterType == EmitterType.CirclePath)
             {
@@ -521,7 +526,7 @@ namespace Sexy.TodLib
             }
             else if (Definition.FloatTrackIsConstantZero(ref mEmitterDef.mLaunchAngle))
             {
-                num2 = RandomNumbers.NextNumber(6.2831855f);
+                num2 = ParticleRandom.NextNumber(6.2831855f);
             }
             else
             {
@@ -531,15 +536,15 @@ namespace Sexy.TodLib
             float num4 = 0f;
             if (mEmitterDef.mEmitterType == EmitterType.Circle || mEmitterDef.mEmitterType == EmitterType.CirclePath || mEmitterDef.mEmitterType == EmitterType.CircleEvenSpacing)
             {
-                float theInterp6 = RandomNumbers.NextNumber(1f);
+                float theInterp6 = ParticleRandom.NextNumber(1f);
                 float num5 = Definition.FloatTrackEvaluate(ref mEmitterDef.mEmitterRadius, mSystemTimeValue, theInterp6);
                 num3 = (float)Math.Sin(num2) * num5;
                 num4 = (float)Math.Cos(num2) * num5;
             }
             else if (mEmitterDef.mEmitterType == EmitterType.Box)
             {
-                float theInterp7 = RandomNumbers.NextNumber(1f);
-                float theInterp8 = RandomNumbers.NextNumber(1f);
+                float theInterp7 = ParticleRandom.NextNumber(1f);
+                float theInterp8 = ParticleRandom.NextNumber(1f);
                 num3 = Definition.FloatTrackEvaluate(ref mEmitterDef.mEmitterBoxX, mSystemTimeValue, theInterp7);
                 num4 = Definition.FloatTrackEvaluate(ref mEmitterDef.mEmitterBoxY, mSystemTimeValue, theInterp8);
             }
@@ -575,8 +580,8 @@ namespace Sexy.TodLib
                     num4 = num9;
                 }
             }
-            float theInterp9 = RandomNumbers.NextNumber(1f);
-            float theInterp10 = RandomNumbers.NextNumber(1f);
+            float theInterp9 = ParticleRandom.NextNumber(1f);
+            float theInterp10 = ParticleRandom.NextNumber(1f);
             float num15 = Definition.FloatTrackEvaluate(ref mEmitterDef.mEmitterSkewX, mSystemTimeValue, theInterp9);
             float num16 = Definition.FloatTrackEvaluate(ref mEmitterDef.mEmitterSkewY, mSystemTimeValue, theInterp10);
             newTodParticle.mPosition.x = mSystemCenter.x + num3 + num4 * num15;
@@ -596,11 +601,11 @@ namespace Sexy.TodLib
             }
             else
             {
-                newTodParticle.mImageFrame = RandomNumbers.NextNumber(mEmitterDef.mImageFrames);
+                newTodParticle.mImageFrame = ParticleRandom.NextNumber(mEmitterDef.mImageFrames);
             }
             if (TodCommon.TestBit((uint)mEmitterDef.mParticleFlags, 0))
             {
-                newTodParticle.mSpinPosition = RandomNumbers.NextNumber(6.2831855f);
+                newTodParticle.mSpinPosition = ParticleRandom.NextNumber(6.2831855f);
             }
             else if (TodCommon.TestBit((uint)mEmitterDef.mParticleFlags, 1))
             {
@@ -643,7 +648,7 @@ namespace Sexy.TodLib
             }
             else
             {
-                float theInterp = RandomNumbers.NextNumber(1f);
+                float theInterp = ParticleRandom.NextNumber(1f);
                 theParticle.mCrossFadeDuration = (int)Definition.FloatTrackEvaluate(ref theToEmitter.mEmitterDef.mCrossFadeDuration, mSystemTimeValue, theInterp);
                 theParticle.mCrossFadeDuration = Math.Max(1, theParticle.mCrossFadeDuration);
             }
@@ -667,7 +672,7 @@ namespace Sexy.TodLib
                 Debug.OutputDebug<string>("Can't cross fade to emitter that doesn't have CrossFadeDuration");
                 return;
             }
-            float theInterp = RandomNumbers.NextNumber(1f);
+            float theInterp = ParticleRandom.NextNumber(1f);
             mEmitterCrossFadeCountDown = (int)Definition.FloatTrackEvaluate(ref theToEmitter.mEmitterDef.mCrossFadeDuration, mSystemTimeValue, theInterp);
             mEmitterCrossFadeCountDown = Math.Max(1, mEmitterCrossFadeCountDown);
             mCrossFadeEmitterID = theToEmitter;
@@ -779,10 +784,10 @@ namespace Sexy.TodLib
                 {
                     num11 = theParticle.mParticleDuration - 1;
                 }
-                theParticle.mPosition.x = theParticle.mPosition.x - num9 * (RandomNumbers.NextNumber() * 0f * 2f - 1f);
-                theParticle.mPosition.y = theParticle.mPosition.y - num10 * (RandomNumbers.NextNumber() * 0f * 2f - 1f);
-                theParticle.mPosition.x = theParticle.mPosition.x + num * (RandomNumbers.NextNumber() * 0f * 2f - 1f);
-                theParticle.mPosition.y = theParticle.mPosition.y + num2 * (RandomNumbers.NextNumber() * 0f * 2f - 1f);
+                theParticle.mPosition.x = theParticle.mPosition.x - num9 * (ParticleRandom.NextNumber() * 0f * 2f - 1f);
+                theParticle.mPosition.y = theParticle.mPosition.y - num10 * (ParticleRandom.NextNumber() * 0f * 2f - 1f);
+                theParticle.mPosition.x = theParticle.mPosition.x + num * (ParticleRandom.NextNumber() * 0f * 2f - 1f);
+                theParticle.mPosition.y = theParticle.mPosition.y + num2 * (ParticleRandom.NextNumber() * 0f * 2f - 1f);
                 return;
             }
             case ParticleFieldType.Circle:

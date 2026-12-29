@@ -12,9 +12,13 @@ internal sealed class Protocol
     public const int MaxAhead = 3000, MaxPending = 64;
     private record Order(long Id, int Tick, Input Action);
     private readonly List<Order> orders = new();
+#if PVZ_AVZ_PRIVATE_COMPAT
+    internal bool PrivateHasPending => orders.Count!=0;
+#endif
     private readonly Dictionary<long, object> results = new();
     private readonly Queue<long> resultOrder = new();
     private long serial, epoch;
+    internal long Epoch => epoch;
     private object board;
     private bool wasActive;
     private int tick;

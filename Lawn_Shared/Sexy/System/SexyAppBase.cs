@@ -151,6 +151,9 @@ namespace Sexy
 
         public bool EraseFile(string theFileName)
         {
+#if PVZ_AVZ_PRIVATE_COMPAT
+            if(Lawn.MachineControl.GameBridge.PrivateSavePathReadOnly(Path.Combine(applicationStoragePath,theFileName)))return false;
+#endif
             bool result;
             try
             {
@@ -570,6 +573,10 @@ namespace Sexy
 
         public bool WriteBufferToFile(string theFileName, Buffer theBuffer)
         {
+#if PVZ_AVZ_PRIVATE_COMPAT
+            if(Lawn.MachineControl.GameBridge.PrivateSavePathReadOnly(Path.Combine(applicationStoragePath,theFileName)))
+            {Console.WriteLine("PVZ_PRIVATE_SAVE suppressed local profile/settings write");return false;}
+#endif
             lock (saveStateLock)
             {
                 try

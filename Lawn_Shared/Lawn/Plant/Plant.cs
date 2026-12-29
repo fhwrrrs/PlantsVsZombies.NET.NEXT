@@ -866,6 +866,9 @@ namespace Lawn
                     mApp.AddTodParticle(num, num2, 400000, ParticleEffect.Powie);
                     mApp.Vibrate();
                     mBoard.ShakeBoard(3, -4);
+#if PVZ_MACHINE_CONTROL
+                    Lawn.MachineControl.GameBridge.ObservePlantEffect(this);
+#endif
                     Die();
                     return;
                 }
@@ -879,6 +882,9 @@ namespace Lawn
                     gridItem.mGridItemCounter = GameConstants.CRATER_TIME;
                     mBoard.ShakeBoard(3, -4);
                     mApp.Vibrate();
+#if PVZ_MACHINE_CONTROL
+                    Lawn.MachineControl.GameBridge.ObservePlantEffect(this);
+#endif
                     Die();
                     mBoard.mDoomsUsed++;
                     return;
@@ -895,6 +901,9 @@ namespace Lawn
                     {
                         mBoard.mIceTimer[mRow] = 20;
                     }
+#if PVZ_MACHINE_CONTROL
+                    Lawn.MachineControl.GameBridge.ObservePlantEffect(this);
+#endif
                     Die();
                     return;
                 }
@@ -916,6 +925,9 @@ namespace Lawn
                         mApp.PlayFoley(FoleyType.Frozen);
                         IceZombies();
                         mApp.AddTodParticle(num, num2, 400000, ParticleEffect.IceTrap);
+#if PVZ_MACHINE_CONTROL
+                        Lawn.MachineControl.GameBridge.ObservePlantEffect(this);
+#endif
                         Die();
                         return;
                     }

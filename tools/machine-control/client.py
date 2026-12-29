@@ -1,4 +1,5 @@
 """PvZ NEXT stdio-v1. No third-party libraries. Examples: see README.md."""
+import io
 import json
 from pathlib import Path
 import queue
@@ -8,9 +9,12 @@ import time
 
 
 class Client:
-    def __init__(self, argv, cwd=None):
+    def __init__(self, argv, cwd=None, *, version=1):
+        if version not in (1,2): raise ValueError("unsupported control protocol")
+        self._prefix = f"PVZCTL{version} ".encode("ascii")
         self.process = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, bufsize=0)
+        self.process.stdout = io.BufferedReader(self.process.stdout, buffer_size=65536)
         self._answers = queue.SimpleQueue()
         self._lock = threading.Lock()
         self._closed = False
@@ -19,7 +23,7 @@ class Client:
     def _read(self):
         try:
             for line in self.process.stdout:
-                if line.startswith(b"PVZCTL1 "):
+                if line.startswith(self._prefix):
                     self._answers.put(json.loads(line[8:]))
         finally:
             self._answers.put(None)
