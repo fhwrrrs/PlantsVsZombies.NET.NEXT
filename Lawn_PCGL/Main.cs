@@ -217,7 +217,7 @@ namespace Sexy
             LawnMod.IronPyInteractive.PyHub.CustRoot = AppDomain.CurrentDomain.BaseDirectory;
             bool enableScriptConsole = mGameConfig.mIronpythonEnabled ?? true;
 #if PVZ_MACHINE_CONTROL
-            enableScriptConsole &= !Lawn.MachineControl.GameBridge.ControlRun;
+            enableScriptConsole &= !Lawn.MachineControl.GameBridge.ControlRun && !Lawn.MachineControl.LiveBridge.ControlRun;
 #endif
             if (enableScriptConsole)
             {
@@ -602,7 +602,7 @@ namespace Sexy
             var cooperative=Lawn.MachineControl.GameBridge.Instance;
             cooperative?.ObserveBackgroundFocus(IsActive);
             if(cooperative?.BackgroundRevoked==true&&GlobalStaticVars.gSexyAppBase is LawnApp revokedApp)cooperative.PollRevoked(revokedApp);
-            SetBackgroundScheduler(cooperative?.BackgroundRunEnabled==true);
+            SetBackgroundScheduler(cooperative?.BackgroundRunEnabled==true || Lawn.MachineControl.LiveBridge.Instance!=null);
 #if !ANDROID_VULKAN_BRIDGE
             if(cooperative?.BackgroundClaimed==true&&IsActive&&resumeInput){
                 // Held turns do not enter HandleInput. Establish the same
@@ -615,8 +615,10 @@ namespace Sexy
             }
 #endif
             backgroundTouch=null;
-            string localReason=cooperative?.BackgroundRunEnabled==true?BackgroundLocalInput():null;
-            if(cooperative?.BackgroundRunEnabled!=true)backgroundInputSampled=false;
+            var live=Lawn.MachineControl.LiveBridge.Instance;
+            string localReason=(cooperative?.BackgroundRunEnabled==true || live!=null)?BackgroundLocalInput():null;
+            if(live!=null && localReason!=null)live.HumanInput(localReason);
+            if(cooperative?.BackgroundRunEnabled!=true && live==null)backgroundInputSampled=false;
             if(cooperative?.BackgroundRunEnabled==true&&GlobalStaticVars.gSexyAppBase is LawnApp userApp&&
                 (localReason!=null||cooperative.BackgroundEngaged&&IsActive&&Lawn.MachineControl.GameBridge.HasLocalCapture(userApp))){
                 cooperative.RevokeBackgroundOwner(userApp,localReason??"user-local-capture");
@@ -677,7 +679,7 @@ namespace Sexy
             if (IsActive && !desktopFocus.Identified) desktopFocus.Identify();
             if (!IsActive && !desktopFocus.CanAdvance()
 #if PVZ_MACHINE_CONTROL
-                && cooperative?.BackgroundRunEnabled!=true
+                && cooperative?.BackgroundRunEnabled!=true && Lawn.MachineControl.LiveBridge.Instance==null
 #endif
                 ) return;
 #endif
@@ -1043,6 +1045,9 @@ namespace Sexy
 #endif
                 if (previousKeyboardState.IsKeyUp(it))
                 {
+#if PVZ_MACHINE_CONTROL
+                    Lawn.MachineControl.LiveBridge.Instance?.HumanInput();
+#endif
                     GlobalStaticVars.gSexyAppBase.mWidgetManager.KeyDown((KeyCode)it);
                     keynames.Add(it.ToString());
                 }

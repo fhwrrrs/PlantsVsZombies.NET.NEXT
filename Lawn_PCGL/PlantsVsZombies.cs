@@ -59,7 +59,7 @@ namespace LAWN
             }
 #if PVZ_MACHINE_CONTROL
             if (args[(int)CommandLineArgumentType.MachineControl] is string ctl &&
-                !(ctl switch {"stdio-v2-background-legacy-roster"=>Lawn.MachineControl.GameBridge.StartLegacyExactRosterBackgroundV2(), "stdio-v2-background"=>Lawn.MachineControl.GameBridge.StartBackgroundV2(),
+                !(ctl switch {"live-v1"=>Lawn.MachineControl.LiveBridge.Start(), "stdio-v2-background-legacy-roster"=>Lawn.MachineControl.GameBridge.StartLegacyExactRosterBackgroundV2(), "stdio-v2-background"=>Lawn.MachineControl.GameBridge.StartBackgroundV2(),
                     "stdio-v2"=>Lawn.MachineControl.GameBridge.StartV2(),_=>Lawn.MachineControl.GameBridge.Start()}))
             {
                 Console.Error.WriteLine("Machine control needs redirected stdin and stdout from a local parent process.");
@@ -81,7 +81,7 @@ namespace LAWN
                 switch (arg[0])
                 {
 #if PVZ_MACHINE_CONTROL
-                case "-machine-control" when arg[1] is "stdio-v1" or "stdio-v2" or "stdio-v2-background" or "stdio-v2-background-legacy-roster":
+                case "-machine-control" when arg[1] is "live-v1" or "stdio-v1" or "stdio-v2" or "stdio-v2-background" or "stdio-v2-background-legacy-roster":
                     args[(int)CommandLineArgumentType.MachineControl] = arg[1];
                     break;
 #endif
@@ -103,7 +103,7 @@ namespace LAWN
             {
                 Console.WriteLine($"Usage: {AppDomain.CurrentDomain.FriendlyName} [-storage=<path>] [-ironpyport=<port>]");
 #if PVZ_MACHINE_CONTROL
-                Console.WriteLine("  -machine-control=stdio-v1|stdio-v2|stdio-v2-background: Enable bounded game inputs on inherited stdin/stdout only. Background mode requires explicit parent claim.");
+                Console.WriteLine("  -machine-control=live-v1|stdio-v1|stdio-v2|stdio-v2-background: Enable bounded game inputs on inherited stdin/stdout only. Background mode requires explicit parent claim.");
 #endif
                 Console.WriteLine("  -machine-control=stdio-v2-background-legacy-roster: Explicit legacy AvZ exact spawn table compatibility; requires a new absolute -storage and local parent.");
                 Console.WriteLine("  -storage: Save root (relative to the launch directory). Overrides JSON for this run; default is the program directory.");

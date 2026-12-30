@@ -1792,6 +1792,7 @@ namespace Lawn
                 }
 #if PVZ_MACHINE_CONTROL
                 MachineControl.GameBridge.Instance?.BeforeUpdate(this);
+                MachineControl.LiveBridge.Instance?.BeforeUpdate(this);
                 if(MachineControl.GameBridge.Instance?.HasPreparedTick==true)return;
 #endif
                 CommitNativeTick();

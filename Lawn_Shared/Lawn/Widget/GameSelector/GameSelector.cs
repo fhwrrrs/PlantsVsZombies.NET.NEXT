@@ -1122,6 +1122,7 @@ namespace Lawn
         }
 
 #if PVZ_MACHINE_CONTROL
+        internal bool ControlMoreWaysReady => state == GameSelectorScreenState.QuickPlay && mSlideCounter == 0 && mQuickplaySlideCounter == 0;
         internal bool ControlMainReady => state == GameSelectorScreenState.Main && mSlideCounter == 0;
         internal bool ControlSurvivalEntryReady => state == GameSelectorScreenState.QuickPlay && mSlideCounter == 0 && mQuickplaySlideCounter == 0 && CanOpenSurvivalPage();
 #endif

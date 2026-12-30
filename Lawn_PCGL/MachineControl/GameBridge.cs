@@ -868,7 +868,7 @@ internal sealed partial class GameBridge
         return true;
     }
 
-    private static bool Active(LawnApp app) => app.mGameScene == GameScenes.Playing &&
+    internal static bool Active(LawnApp app) => app.mGameScene == GameScenes.Playing &&
         app.mBoard is { mPaused: false, mTimeStopCounter: 0, mSeedBank: not null,
                         mCursorObject: not null } board && board.CanInteractWithBoardButtons() &&
         !app.mEasyPlantingCheat && !board.HasLevelAwardDropped() &&
@@ -1398,7 +1398,7 @@ internal sealed partial class GameBridge
         return view.Read(app,protocol.Epoch,tick,app.mBoard.mCurrentWave,waves.Anchor,fromEpoch,fromTick,leadOverride??waves.Lead,includeGrid:verb is "frame-grid" or "frame-public" or "frame-grid-hp" or "frame-public-hp",rejectFactory:rejectFactory,includeHealth:verb is "frame-hp" or "frame-grid-hp" or "frame-reject-hp" or "frame-public-hp",includeCobCooldown:cobCooldown,includePlantGeometry:plantGeometry,includeGridCenters:gridCenters);
     }
 
-    private static string Shovel(LawnApp app,int[] args,bool requireCob=false)
+    internal static string Shovel(LawnApp app,int[] args,bool requireCob=false)
     {
         if(!Active(app))return "inactive";
         var b=app.mBoard;int row=args[0]-1,col=args[1]-1;
@@ -1423,7 +1423,7 @@ internal sealed partial class GameBridge
             // but only when it resolves to the requested current same-cell
             // plant through the native ToolHitTest. No direct Die() call.
             bool ring=false;
-            if(args.Length==3&&args[2]==(int)SeedType.Pumpkinshell&&p?.mSeedType!=SeedType.Pumpkinshell)
+            if(args.Length>=3&&args[2]==(int)SeedType.Pumpkinshell&&p?.mSeedType!=SeedType.Pumpkinshell)
             {
                 var center=b.GetAbsPos();var wm=b.mWidgetManager;
                 foreach(var offset in new[]{(0,32),(32,0),(-32,0),(24,24),(-24,24),(0,38),(36,12),(-36,12)})
@@ -1566,7 +1566,7 @@ internal sealed partial class GameBridge
         return result;
     }
 
-    private static string Plant(LawnApp app, WaveControl.Card req)
+    internal static string Plant(LawnApp app, WaveControl.Card req)
     {
         if (!Active(app)) return "inactive";
         var b=app.mBoard;
