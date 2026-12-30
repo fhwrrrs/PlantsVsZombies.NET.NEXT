@@ -252,6 +252,20 @@ namespace Lawn
             }
         }
 
+#if PVZ_MACHINE_CONTROL
+        // Describe the cards actually drawn, using the same pitch, unlocks and order as MouseUp.
+        internal (int mode, int x, int y, bool locked)[] ControlCards()
+        {
+            var result=new System.Collections.Generic.List<(int,int,int,bool)>();
+            for(int i=0;i<ExtraStart+ExtraCount;i++){
+                int mode=i< GetModeLevelCount()?GetGameMode(i+1):
+                    i==LastStandPoolEndlessTile() && HasLastStandPoolEndlessEntry()?(int)GameMode.ChallengeLastStandPoolEndless:
+                    i>=ExtraStart && i<ExtraStart+ExtraCount?(int)AppendedEndless[i-ExtraStart].Mode:-1;
+                result.Add((mode,i*TilePitch+TilePitch/2,(mMode==MiniGameMode.Games?FrameHeight:AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight)/2,mode<0));
+            }
+            return result.ToArray();
+        }
+#endif
         public override void MouseUp(int x, int y, int theClickCount)
         {
             if (y > (mMode == MiniGameMode.Games ? FrameHeight : AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight))
