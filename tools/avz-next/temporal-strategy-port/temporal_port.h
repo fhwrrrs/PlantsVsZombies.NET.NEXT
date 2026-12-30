@@ -86,3 +86,41 @@ public:
     }
     const TemporalNativeZombie* operator->()const{return get();}
 };
+
+/* Only two pinned missing-fume repair call sites are single-flight, never the general ACard API.
+   Its preparation (including genuine shovel retries) still runs on every call. */
+namespace TemporalPlantIntent {
+struct Flight {
+    long long epoch;
+    const void* producer; // non-owning identity of pinned repair controller; never dereferenced
+    APlantType seed;
+    int row, col;
+    std::weak_ptr<AvZNext::Detail::Connection> scope;
+    long long request=0;
+};
+inline std::vector<std::weak_ptr<Flight>> active;
+template<class Ready> void wait(const void* producer,APlantType seed,int row,int col,Ready ready){
+    auto& r=AvZNext::Detail::r(); r.requireFrame();
+    std::erase_if(active,[&](const auto& w){
+        auto f=w.lock();
+        return !f || f->epoch!=r.current->epoch ||
+               (f->request && !r.pending.contains(f->request));
+    });
+    for(const auto& w:active){
+        auto f=w.lock();
+        if(f && f->producer==producer && f->seed==seed && f->row==row && f->col==col &&
+           !f->scope.owner_before(r.runningScope) && !r.runningScope.owner_before(f->scope))
+            return;
+    }
+    auto f=std::make_shared<Flight>(Flight{r.current->epoch,producer,seed,row,col,r.runningScope,0});
+    active.emplace_back(f);
+    ACoLaunch([f,ready=std::move(ready)]() -> ACoroutine{
+        co_await ready;
+        ACard(f->seed,f->row,static_cast<float>(f->col));
+        f->request=AvZNext::LastRequestId();
+        // Do not manufacture a receipt. Entries cease to block on *either* native
+        // terminal disposition; a new call then rechecks original prerequisites.
+        co_await [ticket=f->request]{return !AvZNext::Detail::r().pending.contains(ticket);};
+    });
+}
+}

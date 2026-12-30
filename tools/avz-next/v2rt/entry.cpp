@@ -617,6 +617,14 @@ int main(){
         const bool natural=naturalRequested&&std::string(naturalRequested)=="1";
         if(natural&&(!roster||!chooser))throw std::runtime_error("natural roster port requires native preview and chooser");
         AvZNext::Detail::naturalRosterPortEnabled=natural;
+        const char* legacyExactRequested=std::getenv("PVZ_AVZ2_LEGACY_EXACT_ROSTER");
+        const bool legacyExact=legacyExactRequested&&std::string(legacyExactRequested)=="1";
+        if(legacyExact&&(!roster||!chooser||natural||privateAvzProfile()||privateScenarioProfile()||privateExactRosterProfile()))
+            throw std::runtime_error("legacy exact roster requires separate roster-only chooser");
+#ifndef PVZNEXT_LEGACY_LIVE_EXACT_ROSTER_PORT
+        if(legacyExact)throw std::runtime_error("worker was not built for legacy exact roster");
+#endif
+        AvZNext::Detail::liveExactRosterEnabled=legacyExact;
         const char* hooksRequested=std::getenv("PVZ_AVZ2_FIGHT_HOOKS");
         const bool hooks=hooksRequested&&std::string(hooksRequested)=="1";
         AvZNext::Detail::fightHooksEnabled=hooks;
@@ -700,6 +708,18 @@ int main(){
             }
         }
         if(AvZNext::Detail::deckFillEnabled)std::cout<<"DECKFILL 1\n";
+        if(legacyExact){
+            const auto& base=AvZNext::Detail::liveExactBase;
+            const auto& waves=AvZNext::Detail::liveExactWaves;
+            if(!base)std::cout<<"LEGACYEXACT 0\n";
+            else{
+                std::cout<<"LEGACYEXACT 1 "<<static_cast<int>(AvZNext::Detail::exactPreserveFlagBungees)<<' '<<base->size();
+                for(int t:*base)std::cout<<' '<<t;
+                std::cout<<' '<<waves.size();
+                for(const auto& [w,raw]:waves){std::cout<<' '<<w<<' '<<raw.size();for(int t:raw)std::cout<<' '<<t;}
+                std::cout<<'\n';
+            }
+        }
         if(natural){
             auto& declared=AvZNext::Detail::naturalRosterIntent;
             if(!declared)throw std::runtime_error("explicit natural-roster port requested but script did not declare ASetZombies");

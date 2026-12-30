@@ -23,6 +23,11 @@ void AScript(){
         assert(AGetPlantIndex(6,1,AICE_SHROOM)==0&&AGetPlantIndex(3,8,ACOB_CANNON)==1&&AGetPlantIndex(3,1,ACOB_CANNON)==2);
         auto* lifted=AGetPlantPtr(6,1,AICE_SHROOM);auto* hidden=AGetPlantPtr(3,8,ACOB_CANNON);auto* shown=AGetPlantPtr(3,1,ACOB_CANNON);
         assert(lifted&&hidden&&shown&&lifted->Id()==33&&hidden->Id()==22&&shown->Id()==11);
+        ALogger<AConsole> logger;
+        logger.Info("PRIVATE_CURRENT #",lifted);
+        logger.Info("PUBLIC_CURRENT #",&AvZNext::Detail::r().current->plants[0]);
+        APlant detached=*lifted;
+        logger.Info("DETACHED #",&detached);
         assert(array[0].Id()==lifted->Id()&&array[1].Id()==hidden->Id()&&array[2].Id()==shown->Id());
         assert(lifted->IsSleeping()&&lifted->Hp()==300&&lifted->HpMax()==300);
         reject([&]{(void)lifted->State();});reject([&]{(void)lifted->StateCountdown();});

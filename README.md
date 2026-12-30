@@ -26,6 +26,8 @@ C#写就的植物大战僵尸手机版，现移植至PC端并作为开源项目�
 - Android ARM64：下载未签名 APK，先自行签名再通过标准 Android 安装流程安装。将兼容的 `Content` 放到应用专属外部目录，或首次打开时选择含根目录 `Content/` 的 ZIP；资源有效后直接进入游戏。见 [Android Vulkan 安装说明](Lawn_AndroidVK.Host/README.md)。
 - 可选超分/插帧依赖兼容硬件与合法获取的官方运行库；不支持的功能不会显示。不包含 DLSS 5。
 
+桌面发布版和测试版默认切窗不停局；手动暂停及外部脚本接管保护不变。详见[切窗行为和验收](tests/desktop-focus/README.zh-CN.md)。
+
 **从源码构建**：
 
 1.  使用VS2026，.NET SDK 10打开项目的slnx文件;

@@ -17,7 +17,7 @@ internal sealed class StdioChannel
     private sealed record Item(string Text, TaskCompletionSource<object> Answer);
     private Item pending;
     private readonly AutoResetEvent incoming = new(false);
-    public void WaitForInput() => incoming.WaitOne(8); // bounded wake even on EOF or lease expiry
+    public void WaitBriefly()=>incoming.WaitOne(1);
     private volatile bool ended;
     public bool Ended => ended;
 

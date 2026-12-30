@@ -2,6 +2,7 @@
 Only mechanically accepted lambda spelling differences are normalized.
 This is a static assertion, not executing the author's strategy.
 """
+if not __debug__:raise SystemExit("QA assertions disabled: run Python without -O/-OO")
 from pathlib import Path
 import argparse,json,re
 from temporal_convert import transform,sha

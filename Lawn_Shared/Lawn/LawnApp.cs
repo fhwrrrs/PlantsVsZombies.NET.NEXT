@@ -197,6 +197,23 @@ namespace Lawn
             base.GotFocus();
         }
 
+        // A desktop window switch is not a pause or a terminal board fade.
+        // Preserve mobile suspension, credit/movie focus and explicit pause APIs.
+        internal void DesktopLostWindowFocus(bool releaseLocalCapture)
+        {
+            base.LostFocus();
+            mSoundManager?.StopAllSounds();
+            if(releaseLocalCapture && mWidgetManager!=null){
+                // Discard an interrupted *local* gesture. Do not synthesize a
+                // click/up, and never clear the physical handoff state of a
+                // connected machine-control session.
+                if(mWidgetManager.mLastDownWidget!=null)mWidgetManager.mLastDownWidget.mIsDown=false;
+                mWidgetManager.mLastDownWidget=null;
+                mWidgetManager.mDownButtons=mWidgetManager.mActualDownButtons=0;
+                Array.Clear(mWidgetManager.mKeyDown);
+            }
+        }
+
         public override void LostFocus()
         {
             base.LostFocus();
@@ -1775,17 +1792,36 @@ namespace Lawn
                 }
 #if PVZ_MACHINE_CONTROL
                 MachineControl.GameBridge.Instance?.BeforeUpdate(this);
+                if(MachineControl.GameBridge.Instance?.HasPreparedTick==true)return;
 #endif
-                base.UpdateFrames();
-                if (mLoadingThreadCompleted && mEffectSystem != null)
-                {
-                    mEffectSystem.ProcessDeleteQueue();
-                }
-                CheckForGameEnd();
+                CommitNativeTick();
             }
             UpdateBoardRecovery();
             //Console.WriteLine(perfTimer.Elapsed.TotalMilliseconds);
         }
+
+        // The prelude (mUpdateCount, mAppCounter, queued deletions, native
+        // observations etc.) must not be repeated when a held turn resumes.
+        private void CommitNativeTick()
+        {
+#if PVZ_MACHINE_CONTROL
+            MachineControl.GameBridge.Instance?.MarkCommitStart();
+            long start=MachineControl.ExactPerf.Start();
+#endif
+            base.UpdateFrames();
+            if(mLoadingThreadCompleted&&mEffectSystem!=null)mEffectSystem.ProcessDeleteQueue();
+            CheckForGameEnd();
+#if PVZ_MACHINE_CONTROL
+            MachineControl.ExactPerf.End("commit",start,mBoard?.mMainCounter??-1);
+#endif
+        }
+#if PVZ_MACHINE_CONTROL
+        internal void CommitPreparedMachineTick()
+        {
+            CommitNativeTick();
+            UpdateBoardRecovery();
+        }
+#endif
 
         public bool IsAdventureMode()
         {

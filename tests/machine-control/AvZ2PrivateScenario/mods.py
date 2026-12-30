@@ -54,7 +54,7 @@ def run(game,driver,dotnet,output,mode="active"):
                         assert not c.ask('avz-debug-frame','frame').get('ok')
                     else:assert any('phase49-board.dat' in p for p in during)
                 if tick%100==0:print('SCENARIOQA tick',tick,flush=True)
-                r=c.ask('sync','advance',e,tick)
+                r=c.ask('sync','advance',e,tick,1000)
                 assert r.get('ok'),r
                 q=wait(lambda:c.ask('sync','status'),lambda r:r.get('ok') and r.get('held') and r.get('tick',-1)>tick)
             after=manifest(root)

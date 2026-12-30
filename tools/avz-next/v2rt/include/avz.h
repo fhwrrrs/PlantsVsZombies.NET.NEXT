@@ -1309,7 +1309,13 @@ struct Runtime {
             }
             std::erase_if(connections,[](const auto& c){return c->stopped;});
             std::erase_if(tasks,[](const auto& t){return t->canceled()||!t->coroutine.handle||t->coroutine.handle.done();});
-            if(!stop)dispatchHooks(HookEvent::AfterTick);
+            if(!stop&&fightHooksEnabled){
+                dispatchHooks(HookEvent::AfterTick);
+                // The phase above may itself launch completed or cancel suspended
+                // coroutines. Retire them before the next frame's launch limit.
+                // Preserve the existing in-phase bound and pre-hook cleanup.
+                std::erase_if(tasks,[](const auto& t){return t->canceled()||!t->coroutine.handle||t->coroutine.handle.done();});
+            }
             emitCollector();
             runningCallback=false;
         }catch(...){runningCallback=false;throw;}
@@ -1332,8 +1338,13 @@ inline std::string logObservedPlant(const APlant* value){
     if(!value)return "(null)";
     const auto& rt=r();
     if(rt.runningCallback&&rt.current){
-        for(const auto& p:rt.current->plants)
-            if(&p==value)return "plant[id="+std::to_string(p.Id())+",row="+std::to_string(p.Row()+1)+",col="+std::to_string(p.Col()+1)+"]";
+        auto match=[value](const std::vector<APlant>& plants)->const APlant*{
+            for(const auto& p:plants)if(&p==value)return &p;
+            return nullptr;
+        };
+        const auto* p=match(rt.current->plants);
+        if(!p&&rt.current->originalFullPlantView)p=match(rt.current->originalFullPlants);
+        if(p)return "plant[id="+std::to_string(p->Id())+",row="+std::to_string(p->Row()+1)+",col="+std::to_string(p->Col()+1)+"]";
     }
     return "<unbound plant observation>";
 }
@@ -1399,6 +1410,10 @@ inline bool exactRosterEnabled=false,exactPreserveFlagBungees=false;
 inline std::optional<std::vector<int>> exactBaseIntent;
 inline std::map<int,std::vector<int>> exactWaveIntent;
 inline bool naturalRosterPortEnabled=false;
+inline bool liveExactRosterEnabled=false;
+// Raw declarations retain the original ordering, weights and excluded types for host audit.
+inline std::optional<std::vector<int>> liveExactBase;
+inline std::map<int,std::vector<int>> liveExactWaves;
 struct NaturalRosterIntent {std::vector<int> types;int mode;};
 inline std::optional<NaturalRosterIntent> naturalRosterIntent;
 inline void setPreviewRoster(std::string state){
@@ -1484,6 +1499,34 @@ inline std::vector<int> ExactRosterTypes(const std::vector<int>& types){
     if(result.empty())throw std::invalid_argument("private exact roster no permitted type");
     return result;
 }
+// Explicit roster-only live registration. No private modifier capability is granted.
+inline void RefreshLiveExactPreview(){
+    using namespace Detail;
+    std::string types(33,'0');
+    for(int t:ExactRosterTypes(*liveExactBase))types.at(static_cast<std::size_t>(t))='1';
+    for(const auto& [w,raw]:liveExactWaves){
+        static_cast<void>(w);
+        for(int t:ExactRosterTypes(raw))types.at(static_cast<std::size_t>(t))='1';
+    }
+    if(exactPreserveFlagBungees||!liveExactWaves.contains(10)||!liveExactWaves.contains(20))types[20]='1';
+    previewRoster=std::move(types);
+}
+inline void DeclareLiveExactBase(const std::vector<int>& types,bool preserveFlagBungees){
+    using namespace Detail;
+    if(!liveExactRosterEnabled||!previewRoster||r().started||r().runningCallback||liveExactBase)
+        throw std::logic_error("legacy exact base requires explicitly authorized startup");
+    static_cast<void>(ExactRosterTypes(types));
+    liveExactBase=types;exactPreserveFlagBungees=preserveFlagBungees;
+    RefreshLiveExactPreview();
+}
+inline void DeclareLiveExactWave(int wave,const std::vector<int>& types){
+    using namespace Detail;
+    if(!liveExactRosterEnabled||!liveExactBase||r().started||r().runningCallback||wave<1||wave>20||liveExactWaves.contains(wave))
+        throw std::logic_error("legacy exact wave requires declared startup base and unique wave");
+    static_cast<void>(ExactRosterTypes(types));
+    liveExactWaves.emplace(wave,types);
+    RefreshLiveExactPreview();
+}
 inline void DeclarePrivateExactBase(const std::vector<int>& types,bool preserveFlagBungees=false){
     auto& r=Detail::r();if(!Detail::exactRosterEnabled||!Detail::privateScenarioRound||r.started||Detail::exactBaseIntent)
         throw std::logic_error("legacy exact roster needs explicit local scenario startup");
@@ -1503,7 +1546,14 @@ inline void RequirePrivateScenarioLimits(std::vector<PrivateWaveLimit> limits){
 }
 
 inline void ASetZombies(const std::vector<int>& types,ASetZombieMode mode=ASetZombieMode::AVERAGE){
-#ifdef PVZ_NEXT_NATURAL_ROSTER_PORT
+#if defined(PVZNEXT_LEGACY_LIVE_EXACT_ROSTER_PORT)
+#ifndef PVZNEXT_LEGACY_PRESERVE_FLAG_BUNGEES
+#error "historical roster variant must be selected explicitly"
+#endif
+    static_assert(PVZNEXT_LEGACY_PRESERVE_FLAG_BUNGEES==0||PVZNEXT_LEGACY_PRESERVE_FLAG_BUNGEES==1);
+    if(mode!=ASetZombieMode::AVERAGE)throw std::invalid_argument("live legacy roster supports AVERAGE only");
+    AvZNext::DeclareLiveExactBase(types,PVZNEXT_LEGACY_PRESERVE_FLAG_BUNGEES==1);
+#elif defined(PVZ_NEXT_NATURAL_ROSTER_PORT)
     using namespace AvZNext::Detail;
     if(!naturalRosterPortEnabled||!previewRoster||r().started||r().runningCallback||naturalRosterIntent)
         throw std::runtime_error("ASetZombies natural roster port needs explicit startup host approval and native preview");
@@ -2686,6 +2736,37 @@ namespace AvZNext {
 // verification. Does not reproduce the original limited timer correction.
 // Requires a just-planted, uniquely observed ordinary ash and terminal ACK.
 namespace Detail {
+// Keep the private original correction's ambiguity check strict. A same-tick
+// duplicate normal click with a real terminal "seed-not-ready" ACK cannot
+// have created a plant; it is not a second competing identity. Other failures,
+// missing/mistimed ACKs and cross-tick requests remain ambiguous.
+// Ordinary (non-correcting) effect verification keeps its original policy.
+template<class Matches>
+inline auto SelectOriginalAshPlacement(Runtime& r,Matches&& matches){
+    auto& placements=r.recentAshPlacements;
+    auto end=placements.end();
+    if(std::count_if(placements.begin(),end,matches)==1)
+        return std::find_if(placements.begin(),end,matches);
+    auto chosen=end;
+    for(auto it=placements.begin();it!=end;++it){
+        if(!matches(*it)||!it->examined||it->identity<0||!it->previouslyEmpty)continue;
+        auto ack=r.receipts.find(it->request);
+        if(ack==r.receipts.end()||ack->second.id!=it->request||
+           ack->second.result!="planted"||ack->second.observedTick!=it->tick)continue;
+        if(chosen!=end)return end;
+        chosen=it;
+    }
+    if(chosen==end)return end;
+    for(auto it=placements.begin();it!=end;++it){
+        if(it==chosen||!matches(*it))continue;
+        auto ack=r.receipts.find(it->request);
+        if(it->tick!=chosen->tick||!it->examined||it->identity>=0||
+           ack==r.receipts.end()||ack->second.id!=it->request||
+           ack->second.result!="seed-not-ready"||ack->second.observedTick!=it->tick)
+            return end;
+    }
+    return chosen;
+}
 inline void OriginalAshTimingWire(const Runtime::RecentAshPlacement& intent,int target,bool registerOnly){
     auto& r=Detail::r();r.requireFrame();
     if(!r.out)throw std::logic_error("original ash timing requires native host");
@@ -2708,6 +2789,41 @@ inline void OriginalAshTimingWire(const Runtime::RecentAshPlacement& intent,int 
     }
 }
 }
+// Compatibility wait for the original converter's two ordinary, immediately
+// verified ash timing calls. An attacking Squash may remain in the original
+// array before a newly ACKed Ice/Doom in the same legal cell. Keep
+// AGetPlantIndex semantics globally; only unmask the exact witnessed ash for
+// this wait. The subsequent timing registration revalidates every guard.
+inline bool OriginalObservedAshPlacementReady(APlantType type,AGrid cell){
+    auto& r=Detail::r();r.requireFrame();
+    const int old=AGetPlantIndex(cell.row,cell.col,type);
+    if(old>=0)return true; // preserve the old wait/refusal for ordinary cases
+    const char* enabled=std::getenv("PVZ_AVZ2_ORIGINAL_ASH_TIMING");
+    auto& f=*r.current;
+    if(old!=-2||!f.originalFullPlantView||!r.plantEffectsEnabled||!f.plantEffectsAvailable||
+       !enabled||std::string_view(enabled)!="1"||
+       (type!=ADOOM_SHROOM&&type!=AICE_SHROOM))return false;
+    auto at=[&](const APlant& p){return p.Row()==cell.row-1&&p.Col()==cell.col-1;};
+    auto first=std::find_if(f.originalFullPlants.begin(),f.originalFullPlants.end(),
+        [&](const APlant& p){return at(p)&&!Detail::originalPlantSupportLayer(p.Type());});
+    if(first==f.originalFullPlants.end()||first->Type()!=ASQUASH||first->Hp()<=0)return false;
+    auto recent=[&](const auto& x){return x.type==type&&x.row==cell.row&&x.col==cell.col&&
+        f.tick>x.tick&&f.tick-x.tick<=3;};
+    auto selected=Detail::SelectOriginalAshPlacement(r,recent);
+    if(selected==r.recentAshPlacements.end())return false;
+    const auto& proof=*selected;
+    if(!proof.examined||proof.identity<0||!proof.previouslyEmpty)return false;
+    const auto* receipt=AvZNext::Ack(proof.request);
+    if(!receipt||receipt->result!="planted"||receipt->observedTick!=proof.tick)return false;
+    auto uniqueIdentity=[&](const std::vector<APlant>& plants){
+        int count=0,id=-1;
+        for(const auto& p:plants)if(at(p)&&p.Type()==type){
+            ++count;if(p.Hp()>0&&!p.IsSleeping())id=p.Id();
+        }
+        return count==1&&id==proof.identity;
+    };
+    return uniqueIdentity(f.plants)&&uniqueIdentity(f.originalFullPlants);
+}
 inline void VerifyRecentAshEffectImpl(APlantType type,int row,int col,int delay,bool correct){
     auto& r=Detail::r();r.requireFrame();
     if(!r.plantEffectsEnabled||!r.current->plantEffectsAvailable)
@@ -2722,9 +2838,12 @@ inline void VerifyRecentAshEffectImpl(APlantType type,int row,int col,int delay,
         throw std::invalid_argument("invalid observed ash verification target");
     auto matches=[&](const auto& x){return x.type==type&&x.row==row&&x.col==col&&
         r.current->tick>x.tick&&r.current->tick-x.tick<=3;};
-    if(std::count_if(r.recentAshPlacements.begin(),r.recentAshPlacements.end(),matches)!=1)
+    const auto end=r.recentAshPlacements.end();
+    auto it=correct?Detail::SelectOriginalAshPlacement(r,matches):
+        (std::count_if(r.recentAshPlacements.begin(),end,matches)==1?
+            std::find_if(r.recentAshPlacements.begin(),end,matches):end);
+    if(it==end)
         throw std::logic_error("observed ash requires one recent unambiguous ordinary placement");
-    auto it=std::find_if(r.recentAshPlacements.begin(),r.recentAshPlacements.end(),matches);
     if(!it->examined||it->identity<0)
         throw std::logic_error("recent observed ash identity is unverified or already consumed");
     int currentId=-1,visibleMatches=0;

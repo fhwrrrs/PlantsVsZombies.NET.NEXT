@@ -15,7 +15,11 @@ namespace Sexy
 {
 	public class Main : Game
 	{
-		public Main()
+#if !ANDROID_VULKAN_BRIDGE
+        private readonly DesktopWindowFocus desktopFocus = new();
+        private bool resumeInput;
+#endif
+        public Main()
 		{
 			Main.SetupTileSchedule();
 			Main.graphics = Graphics.GetNew(this);
@@ -29,6 +33,9 @@ namespace Sexy
 			GraphicsState.mGraphicsDeviceManager.DeviceReset += new EventHandler<EventArgs>(graphics_DeviceReset);
 			GraphicsState.mGraphicsDeviceManager.PreparingDeviceSettings += new EventHandler<PreparingDeviceSettingsEventArgs>(mGraphicsDeviceManager_PreparingDeviceSettings);
 			base.TargetElapsedTime = TimeSpan.FromSeconds(0.01);
+#if !ANDROID_VULKAN_BRIDGE
+            InactiveSleepTime = TargetElapsedTime;
+#endif
 			base.Exiting += new EventHandler<ExitingEventArgs>(Main_Exiting);
 			Window.AllowUserResizing = true;
 			base.Window.ClientSizeChanged += new EventHandler<EventArgs>(this.OnResize);
@@ -165,7 +172,7 @@ namespace Sexy
             GlobalStaticVars.gSexyAppBase.mWidgetManager.mIMEHandler.TextInput += (s, e) =>
             {
                 Debug.OutputDebug<string>(String.Format("input:{0}", e.Character));
-                GlobalStaticVars.gSexyAppBase.mWidgetManager.KeyChar(new SexyChar(e.Character));
+                if(IsActive) GlobalStaticVars.gSexyAppBase.mWidgetManager.KeyChar(new SexyChar(e.Character));
             };
         }
 
@@ -213,15 +220,34 @@ namespace Sexy
 
         protected override void Update(GameTime gameTime)
         {
-            if (!base.IsActive)
-            {
-                return;
-            }
+#if ANDROID_VULKAN_BRIDGE
+            if (!IsActive) return;
+#else
+            if (IsActive && !desktopFocus.Identified) desktopFocus.Identify();
+            if (!IsActive && !desktopFocus.CanAdvance()) return;
+#endif
             if (GlobalStaticVars.gSexyAppBase.WantsToExit)
             {
                 base.Exit();
             }
+#if ANDROID_VULKAN_BRIDGE
             HandleInput(gameTime);
+#else
+            if (IsActive)
+            {
+                // A key held while returning to the game is not a fresh key-down.
+                if (resumeInput) {
+                    previousKeyboardState=Keyboard.GetState();
+                    previousMouseState=Mouse.GetState();
+                    previousGamepadState=GamePad.GetState(PlayerIndex.One);
+                    resumeInput=previousKeyboardState.GetPressedKeyCount()!=0 ||
+                        previousMouseState.LeftButton==ButtonState.Pressed || previousMouseState.RightButton==ButtonState.Pressed ||
+                        previousMouseState.MiddleButton==ButtonState.Pressed ||
+                        previousGamepadState.Buttons.Back==ButtonState.Pressed;
+                }
+                else HandleInput(gameTime);
+            }
+#endif
             GlobalStaticVars.gSexyAppBase.UpdateApp();
             if (!Main.trialModeChecked)
             {
@@ -422,6 +448,12 @@ namespace Sexy
 
         protected override void OnActivated(object sender, EventArgs args)
         {
+#if !ANDROID_VULKAN_BRIDGE
+            desktopFocus.Identify();
+#if PVZ_MACHINE_CONTROL
+            Lawn.MachineControl.GameBridge.Instance?.DesktopRegainedFocus();
+#endif
+#endif
             Main.trialModeChecked = false;
             if (GlobalStaticVars.gSexyAppBase != null)
             {
@@ -436,7 +468,22 @@ namespace Sexy
 
         protected override void OnDeactivated(object sender, EventArgs args)
         {
+#if ANDROID_VULKAN_BRIDGE
             GlobalStaticVars.gSexyAppBase.LostFocus();
+#else
+            resumeInput=true;
+            if (GlobalStaticVars.gSexyAppBase is not LawnApp desktopApp) {base.OnDeactivated(sender,args);return;}
+#if PVZ_MACHINE_CONTROL
+            Lawn.MachineControl.GameBridge.Instance?.DesktopLostFocus(desktopApp);
+#endif
+            desktopApp.DesktopLostWindowFocus(
+#if PVZ_MACHINE_CONTROL
+                Lawn.MachineControl.GameBridge.Instance==null
+#else
+                true
+#endif
+            );
+#endif
             if (!GlobalStaticVars.gSexyAppBase.mMusicInterface.isStopped)
             {
                 GlobalStaticVars.gSexyAppBase.mMusicInterface.PauseMusic();

@@ -73,9 +73,12 @@ class AIceFiller : public ATickRunnerWithNoStart {
         int seed=-1;for(int type:s.order)if(AvZNext::Detail::maintenanceCard(type)){seed=type;break;}
         if(seed<0){if(s.status.phase=="idle")s.status.detail="no ready or affordable selected ice card";return;}
         auto fill=[&](const std::vector<AGrid>& cells){
-            for(auto g:cells)if(AvZNext::Detail::maintenanceVisibleLegal(AICE_SHROOM,g)&&!AvZNext::Detail::PublicPlantPtr(g.row,g.col,AICE_SHROOM)){
-                issue(s,g,seed,false);return true;
-            }return false;
+            for(auto g:cells){
+                if(AvZNext::Detail::maintenanceVisibleLegal(AICE_SHROOM,g)&&!AvZNext::Detail::PublicPlantPtr(g.row,g.col,AICE_SHROOM)){
+                    issue(s,g,seed,false);return true;
+                }
+            }
+            return false;
         };
         if(!fill(s.temp))fill(s.cells);
     }

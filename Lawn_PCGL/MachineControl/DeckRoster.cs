@@ -15,9 +15,7 @@ internal sealed class DeckRoster
     private Board ticketBoard;
     private int ticketStage,ticketLevel;
     private GameMode ticketMode;
-#if PVZ_AVZ_PRIVATE_COMPAT
     internal void Invalidate(){ticketBoard=null;}
-#endif
     // Negative evidence is valid only for these native-preview representatives:
     // they are neither omitted by PlaceStreetZombies nor computed companions.
     // Others are UNKNOWN rather than pretending the UI is a complete spawn table.
@@ -99,7 +97,7 @@ internal sealed class DeckRoster
             bool valid=(a.Length==4&&a[3]=="deckstate")||
                 (a.Length==5&&(a[3]=="deckpick"||a[3]=="deckremove"));
             if(!valid)return Protocol.Error("invalid-bound-deck-command");
-            return DeckControl.Request(app,string.Join(" ",a,3,a.Length-3));
+            return DeckControl.Request(app,string.Join(" ",a,3,a.Length-3),boundPick:a[3]=="deckpick");
         }
         if(a.Length!=1||a[0]!="deckroster")return Protocol.Error("invalid-roster-command");
         if(app==null||app.mGameScene!=GameScenes.LevelIntro||app.mSeedChooserScreen==null)

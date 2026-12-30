@@ -271,13 +271,28 @@ describe actual captured visible-live rows, only in the same active observed fra
 lookups only dereference current/runtime-owned fixed-slot views; owned
 ASeed values use the reference overload and revalidate the current slot.
 
-Phase 25: ASetGameSpeed(speed) is an explicit host-side migration with
+Every explicit --exact-sync lease now uses cooperative held-tick scheduling
+at a default 1x ceiling (10ms minimum per native tick). The old blocking
+synchronization and cap4 fallback have been retired; the old
+PVZ_EXACT_COOPERATIVE_1X / PVZ_EXACT_1X_PRESENT variables no longer switch modes.
+The paired game and host negotiate cooperative-v2 before arming.
+The release command is sync advance <epoch> <tick> <paceMilli>; 1000 is 1x.
+Old four-word advance requests fail with sync-explicit-pace-required,
+so mixed old/new game-host pairs fail rather than silently mis-pace. A new
+host rejects an old game before starting its worker or arming. Never run
+an old host with a new game: an already-authorized same-tick action can
+complete before its first obsolete release fails; failure is not rollback.
+Ordinary uncontrolled gameplay and nonexact polling are unchanged.
+
+Phase 25: ASetGameSpeed(speed) is an explicit host-requested migration with
 --script-pace --exact-sync, accepting 0.05–10.0 as a wall-clock ceiling.
-Each advance is still exactly one actual native logical tick. Never
+The native monotonic cooperative scheduler enforces the requested ceiling;
+each advance is still exactly one actual native logical tick. Never
 modify native speed, clock, RNG or physics, and never promise a measured
-speed/FPS equal to the requested ceiling. By default the function rejects,
-and unchanged host sessions remain unpaced. Pace records are not replay
-recorded; explicit pacing requires the bounded native one-tick lease.
+speed/FPS equal to the requested ceiling. The function rejects without
+explicit script pace permission. The private authorized 1x recording
+profile remains fixed at 1x; pacing is not an additional simulation or
+private capability.
 
 Phase 26: ASetPlantActiveTime(type,delay) / AIce3(delay) explicitly migrate
 to actual ordinary plant-effect verification with --plant-effects --exact-sync.
@@ -321,3 +336,19 @@ Explicit visible cannon state: `--cob-state --cobs --exact-sync` enables the sam
 `--cob-countdown` additionally negotiates the current visible native arming (35) countdown via read-only `APlant::StateCountdown()`, bounded 0–3000 and requiring `--cob-state --cobs --exact-sync`. Nonarming, other plants, fog/unknown and unnegotiated instances throw. This is not future wave timing, animation prediction, or a writable timer. Existing `--cob-state` wire is unchanged.
 
 Phase34: `AShovelPosition` and batch `AShovel({{row,col},{row,col,true},...})` prevalidate all coordinates then issue ordinary shovel commands; actual ACKs are authoritative, never direct object removal. Owned lvalue SeedArray supports the read-only `&array[index]` spelling, while temporary arrays still return values; refresh observations on subsequent frames. `--survival-round --fight-hooks --exact-sync` exposes the current actual public survival round, unavailable outside survival. `ASkipTick(predicate[,callback])` and `ASkipTick(wave,time)` require explicit `--script-pace --exact-sync`: raise only the host pace ceiling to 10x, restore prior pacing when the predicate stops or target is actually observed, reject missed targets and overlapping sessions. No native ticks skipped or engine time changes. See COMPATIBILITY.zh-CN.md for original compile/link and independent native regression boundaries.
+
+### Explicit background-owned ordinary desktop sessions
+
+Use `--exact-sync --background` with the public host, which starts the game
+with `-machine-control=stdio-v2-background`. The same launching parent and its
+redirected stdio pipes negotiate `background-owned-v1` with
+`background state` and `background claim` before native actions. This is not
+system-wide input injection; the game does not raise/focus windows or read
+another application's input. Native legality, cooperative-v2 pacing, epoch and
+receipt semantics remain in effect; visible, unfocused windows continue rendering committed frames. Minimized or hidden windows skip drawing; controlling them does not require focus.
+Returning focus isn't itself takeover: actual local game interaction, pause,
+disconnect, close and timeout still invalidate ownership; after takeover, the
+same session cannot reclaim it. This mode is distinct from private replay and
+ordinary stdio-v2. OS activation at launch remains platform-controlled; a
+minimized/hidden window can advance only while the platform continues calling
+Update, not while its process is suspended. Stop using Ctrl+C or close the game.
