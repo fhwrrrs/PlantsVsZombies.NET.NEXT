@@ -20,7 +20,7 @@ def run(game,driver,dotnet,output):
    ready();assert c.ask('sync','arm')['ok'];assert c.ask('deckstart').get('result')=='deck-started'
    q=wait(lambda:c.ask('sync','status'),lambda r:r.get('held'))
    while q['tick']<8:
-    assert c.ask('sync','advance',q['epoch'],q['tick'])['ok'];old=q['tick'];q=wait(lambda:c.ask('sync','status'),lambda r:r.get('held') and r['tick']>old)
+    assert c.ask('sync','advance',q['epoch'],q['tick'],1000)['ok'];old=q['tick'];q=wait(lambda:c.ask('sync','status'),lambda r:r.get('held') and r['tick']>old)
    e,tick=q['epoch'],q['tick'];assert tick<=20,q
    assert not c.ask('avz-debug-frame','frame-public').get('ok');assert not c.ask('avz-debug-mods',e,tick+1,2).get('ok')
    assert c.ask('avz-debug-mods',e,tick,2)['mask']==2
@@ -46,7 +46,7 @@ def run(game,driver,dotnet,output):
     a=c.ask('ack',r['id']);assert a['result']==outcome,(kind,a);acks.append(a)
    assert c.ask('avz-debug-mods',e,tick,0)['mask']==0
    assert not c.ask('avz-debug-frame','frame-public',e,tick).get('ok')
-   assert c.ask('sync','advance',e,tick)['ok'];n=wait(lambda:c.ask('sync','status'),lambda r:r.get('held') and r['tick']>tick)
+   assert c.ask('sync','advance',e,tick,1000)['ok'];n=wait(lambda:c.ask('sync','status'),lambda r:r.get('held') and r['tick']>tick)
    assert c.ask('avz-debug-mods',n['epoch'],n['tick'],2)['mask']==2
    after=c.ask('avz-debug-frame','frame-public');assert table(after)[1][7]=='1',after
    assert c.ask('sync','end')['ok'];assert not c.ask('avz-debug-frame','frame-public').get('ok')

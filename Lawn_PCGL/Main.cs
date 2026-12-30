@@ -21,6 +21,10 @@ namespace Sexy
 {
     public class Main : Game
     {
+#if !ANDROID_VULKAN_BRIDGE
+        private readonly DesktopWindowFocus desktopFocus = new();
+        private bool resumeInput;
+#endif
         public Main()
         {
             Main.SetupTileSchedule();
@@ -35,6 +39,9 @@ namespace Sexy
             GraphicsState.mGraphicsDeviceManager.DeviceReset += new EventHandler<EventArgs>(graphics_DeviceReset);
             GraphicsState.mGraphicsDeviceManager.PreparingDeviceSettings += new EventHandler<PreparingDeviceSettingsEventArgs>(mGraphicsDeviceManager_PreparingDeviceSettings);
             base.TargetElapsedTime = TimeSpan.FromSeconds(0.01);
+#if !ANDROID_VULKAN_BRIDGE
+            InactiveSleepTime = TargetElapsedTime;
+#endif
             base.Exiting += new EventHandler<ExitingEventArgs>(Main_Exiting);
             Window.AllowUserResizing = true;
             base.Window.ClientSizeChanged += new EventHandler<EventArgs>(this.OnResize);
@@ -55,6 +62,11 @@ namespace Sexy
             int DefaultW = Constants.BackBufferSize.Y;
             int DefaultH = Constants.BackBufferSize.X;
             Rectangle bounds = Window.ClientBounds;
+#if PVZ_MACHINE_CONTROL
+            // A minimized native surface can report zero dimensions. Keep
+            // the last real logical viewport for legal internal board hits.
+            if(Lawn.MachineControl.GameBridge.Instance?.BackgroundRunEnabled==true&&(bounds.Width<=0||bounds.Height<=0))return;
+#endif
             if (GlobalStaticVars.gSexyAppBase != null)
             {
                 GlobalStaticVars.gSexyAppBase.mScreenScales.Init(bounds.Width, bounds.Height, DefaultW, DefaultH);
@@ -255,7 +267,7 @@ namespace Sexy
 #if !DESKTOP_VULKAN
                 Debug.OutputDebug<string>(String.Format("input:{0}", e.Character));
 #endif
-                GlobalStaticVars.gSexyAppBase.mWidgetManager.KeyChar(new SexyChar(e.Character));
+                if(IsActive) GlobalStaticVars.gSexyAppBase.mWidgetManager.KeyChar(new SexyChar(e.Character));
             };
 #endif
 
@@ -380,7 +392,12 @@ namespace Sexy
         internal void DeferDesktopVulkanStartup(SexyAppBase app) => desktopStartup.Request(app);
         protected override void EndDraw()
         {
-            base.EndDraw();
+            long start=Lawn.MachineControl.ExactPerf.Start();
+            try{base.EndDraw();}
+            finally{Lawn.MachineControl.ExactPerf.End("endDraw",start,GlobalStaticVars.gLawnApp?.mBoard?.mMainCounter??-1);}
+#if PVZ_MACHINE_CONTROL
+            ObserveOwnedPresent();
+#endif
             if (!desktopStartup.Presented)
             {
                 desktopStartup.Presented = true;
@@ -394,6 +411,17 @@ namespace Sexy
         }
 #endif
 
+#if PVZ_MACHINE_CONTROL && !DESKTOP_VULKAN && !ANDROID_VULKAN_BRIDGE
+        protected override void EndDraw()
+        {
+            long start=Lawn.MachineControl.ExactPerf.Start();
+            try{base.EndDraw();}
+            finally{Lawn.MachineControl.ExactPerf.End("endDraw",start,GlobalStaticVars.gLawnApp?.mBoard?.mMainCounter??-1);}
+#if PVZ_MACHINE_CONTROL
+            ObserveOwnedPresent();
+#endif
+        }
+#endif
         protected override void LoadContent()
         {
 #if DESKTOP_VULKAN
@@ -428,8 +456,214 @@ namespace Sexy
 
         public static bool DO_LOW_MEMORY_OPTIONS { get; private set; }
 
+#if PVZ_MACHINE_CONTROL
+        // QA subclasses that work after base.Update must not run setup or
+        // inspect a half-prepared board on service-only outer callbacks.
+        public bool ExactServiceOnly {get;private set;}
+        private bool cooperativeScheduler,previousFixed,backgroundScheduler;
+        private GameTime preparedFrameworkTime;
+        private long nextNewFrame;
+        private static readonly long framePeriod=Math.Max(1,System.Diagnostics.Stopwatch.Frequency/60);
+        // Presentation may be throttled by the drawable/driver even when the
+        // framework reports IsActive. Do not block each committed logic turn
+        // on a swap that has repeatedly completed on a slower display clock.
+        // We only adjust when to draw, never the native tick/lease clock.
+        private long measureDrawStart,previousPresentEnd,slowPresentPeriod,probeAfter;
+        private int backPressureSamples;
+        private void ResetPresentPacing()
+        {
+            measureDrawStart=previousPresentEnd=slowPresentPeriod=probeAfter=0;
+            backPressureSamples=0;
+        }
+        private void ObserveOwnedPresent()
+        {
+            if(measureDrawStart==0)return;
+            long end=System.Diagnostics.Stopwatch.GetTimestamp();
+            long span=end-measureDrawStart, interval=end-previousPresentEnd;
+            measureDrawStart=0;
+            if(slowPresentPeriod==0&&previousPresentEnd!=0){
+                if(span>framePeriod/2&&interval>framePeriod*3/2&&interval<framePeriod*5){
+                    if(++backPressureSamples>=3){
+                        // Leave a little headroom for normal drawing time and
+                        // quantization to the next fully committed native tick.
+                        slowPresentPeriod=Math.Clamp(interval*9/10,framePeriod,framePeriod*4);
+                        probeAfter=end+System.Diagnostics.Stopwatch.Frequency*2;
+                    }
+                }else backPressureSamples=0;
+            }
+            previousPresentEnd=end;
+        }
+
+        private void SetCooperativeScheduler(bool enable)
+        {
+            if(enable==cooperativeScheduler)return;
+            if(enable){previousFixed=IsFixedTimeStep;IsFixedTimeStep=false;}
+            else{IsFixedTimeStep=previousFixed;ResetElapsedTime();}
+            cooperativeScheduler=enable; nextNewFrame=0; ResetPresentPacing();
+        }
+        protected override bool BeginDraw()
+        {
+            // nowop mutates the live board immediately. Never draw that
+            // partially prepared board or count it as a new committed frame.
+            var bridge=Lawn.MachineControl.GameBridge.Instance;
+            if(ExactServiceOnly||bridge?.HasPreparedTick==true)return false;
+#if !ANDROID_VULKAN_BRIDGE
+            // Focus is an input property, not a presentation predicate. A visible
+            // window keeps presenting completed frames while another app has focus.
+            if(!desktopFocus.CanPresent(Window.Handle,IsActive))return false;
+#endif
+            if(!cooperativeScheduler)return base.BeginDraw();
+            long now=System.Diagnostics.Stopwatch.GetTimestamp();
+            if(now<nextNewFrame)return false;
+            if(bridge?.BackgroundClaimed==true){
+                if(slowPresentPeriod!=0){
+                    if(now>=probeAfter){slowPresentPeriod=0;backPressureSamples=0;}
+                    else if(now-previousPresentEnd<slowPresentPeriod)return false;
+                }
+                measureDrawStart=now;
+            }
+            if(!base.BeginDraw()){measureDrawStart=0;return false;}
+            // Preserve phase instead of 10 ms logical quantization rounding
+            // 60 Hz down to 50. Missed slots expire, they are never replayed.
+            nextNewFrame=now+framePeriod-(nextNewFrame==0?0:(now-nextNewFrame)%framePeriod);
+            return true;
+        }
+        private bool PhysicalHandoffRequested(LawnApp app)
+        {
+            if(Lawn.MachineControl.GameBridge.HasLocalCapture(app))return true;
+            if(!IsActive)return false; // never poll another application's input
+            var mouse=Mouse.GetState();
+            return mouse.LeftButton==ButtonState.Pressed||mouse.RightButton==ButtonState.Pressed||
+                mouse.MiddleButton==ButtonState.Pressed;
+        }
+        // Independent activation baseline: HandleInput skips loading and held
+        // turns, so its previousMouseState is not reliable for ownership.
+        // Only fresh client gestures in the active game count; a held click,
+        // prior wheel total or key carried in from another window does not.
+        private bool backgroundInputSampled;
+        private MouseState backgroundMouse;
+        private KeyboardState backgroundKeys;
+        private GamePadState backgroundPad;
+        private string BackgroundLocalInput()
+        {
+            if(!IsActive){backgroundInputSampled=false;return null;}
+            var keys=Keyboard.GetState();
+            var mouse=Mouse.GetState();
+            var pad=GamePad.GetState(PlayerIndex.One);
+            var bounds=Window.ClientBounds;
+            bool inside=mouse.X>=0&&mouse.Y>=0&&mouse.X<bounds.Width&&mouse.Y<bounds.Height;
+            bool Fresh(ButtonState now,ButtonState before)=>now==ButtonState.Pressed&&before==ButtonState.Released;
+            string reason=null;
+            if(backgroundInputSampled){
+                if((keys.IsKeyDown(Keys.Space)&&backgroundKeys.IsKeyUp(Keys.Space))||
+                   (keys.IsKeyDown(Keys.Escape)&&backgroundKeys.IsKeyUp(Keys.Escape))||
+                   Fresh(pad.Buttons.Back,backgroundPad.Buttons.Back))reason="user-local-pause-or-menu";
+                else if(inside&&(Fresh(mouse.LeftButton,backgroundMouse.LeftButton)||
+                   Fresh(mouse.RightButton,backgroundMouse.RightButton)||
+                   Fresh(mouse.MiddleButton,backgroundMouse.MiddleButton)))reason="user-local-client-button";
+                else if(inside&&mouse.ScrollWheelValue!=backgroundMouse.ScrollWheelValue)reason="user-local-client-wheel";
+            }else{
+#if !ANDROID_VULKAN_BRIDGE
+                // Align the ordinary input pipeline too, preventing a stale
+                // input from being replayed as a WidgetManager capture.
+                previousKeyboardState=keys;previousMouseState=mouse;previousGamepadState=pad;
+                resumeInput=keys.GetPressedKeyCount()!=0||mouse.LeftButton==ButtonState.Pressed||
+                    mouse.RightButton==ButtonState.Pressed||mouse.MiddleButton==ButtonState.Pressed||
+                    pad.Buttons.Back==ButtonState.Pressed;
+#endif
+            }
+            // Only a new contact, not a lingering/moved/released touch, takes
+            // ownership. Touch state is reused by HandleInput on this update.
+            backgroundTouch=TouchPanel.GetState();
+            if(backgroundInputSampled&&reason==null)
+                foreach(var contact in backgroundTouch.Value)
+                    if(contact.State==TouchLocationState.Pressed){reason="user-local-touch";break;}
+            backgroundInputSampled=true;
+            backgroundMouse=mouse;backgroundKeys=keys;backgroundPad=pad;
+            // Don't pass non-client mouse input to the ordinary widget path
+            // while the dedicated background mode owns the run.
+            if(!inside)previousMouseState=mouse;
+            return reason;
+        }
+        private TouchCollection? backgroundTouch;
+        private void SetBackgroundScheduler(bool enabled)
+        {
+            if(enabled==backgroundScheduler)return;
+            backgroundScheduler=enabled;
+            // MonoGame otherwise sleeps when inactive on every service-only
+            // callback. Native cooperative timing remains the only 1x ceiling.
+            InactiveSleepTime=enabled?TimeSpan.Zero:TargetElapsedTime;
+        }
+#endif
         protected override void Update(GameTime gameTime)
         {
+#if PVZ_MACHINE_CONTROL
+            ExactServiceOnly=false;
+            var cooperative=Lawn.MachineControl.GameBridge.Instance;
+            cooperative?.ObserveBackgroundFocus(IsActive);
+            if(cooperative?.BackgroundRevoked==true&&GlobalStaticVars.gSexyAppBase is LawnApp revokedApp)cooperative.PollRevoked(revokedApp);
+            SetBackgroundScheduler(cooperative?.BackgroundRunEnabled==true);
+#if !ANDROID_VULKAN_BRIDGE
+            if(cooperative?.BackgroundClaimed==true&&IsActive&&resumeInput){
+                // Held turns do not enter HandleInput. Establish the same
+                // clean local baseline here before accepting a new gesture.
+                previousKeyboardState=Keyboard.GetState();previousMouseState=Mouse.GetState();
+                previousGamepadState=GamePad.GetState(PlayerIndex.One);
+                resumeInput=previousKeyboardState.GetPressedKeyCount()!=0||
+                    previousMouseState.LeftButton==ButtonState.Pressed||previousMouseState.RightButton==ButtonState.Pressed||
+                    previousMouseState.MiddleButton==ButtonState.Pressed||previousGamepadState.Buttons.Back==ButtonState.Pressed;
+            }
+#endif
+            backgroundTouch=null;
+            string localReason=cooperative?.BackgroundRunEnabled==true?BackgroundLocalInput():null;
+            if(cooperative?.BackgroundRunEnabled!=true)backgroundInputSampled=false;
+            if(cooperative?.BackgroundRunEnabled==true&&GlobalStaticVars.gSexyAppBase is LawnApp userApp&&
+                (localReason!=null||cooperative.BackgroundEngaged&&IsActive&&Lawn.MachineControl.GameBridge.HasLocalCapture(userApp))){
+                cooperative.RevokeBackgroundOwner(userApp,localReason??"user-local-capture");
+                preparedFrameworkTime=null;SetCooperativeScheduler(false);SetBackgroundScheduler(false);
+            }
+            if(cooperative?.HasPreparedTick==true&&GlobalStaticVars.gSexyAppBase is LawnApp heldApp){
+                ExactServiceOnly=true;
+                if((!IsActive&&!cooperative.BackgroundClaimed)||heldApp.WantsToExit){
+                    cooperative.CancelPrepared("sync-focus-or-exit");
+                    preparedFrameworkTime=null;SetCooperativeScheduler(false);
+                    if(heldApp.WantsToExit)Exit();
+                    return;
+                }
+                // Release the lease to the real input pipeline; do not synthesize
+                // an event or clear previous keyboard/controller state.
+                // Global mouse/keyboard/controller state is never consulted
+                // while the owned game is inactive.
+                if(IsActive&&!cooperative.BackgroundClaimed&&(Keyboard.GetState().IsKeyDown(Keys.Space)||Keyboard.GetState().IsKeyDown(Keys.Escape)||
+                    GamePad.GetState(PlayerIndex.One).Buttons.Back==ButtonState.Pressed)){
+                    cooperative.CancelPrepared("user-pause-or-menu");
+                    preparedFrameworkTime=null;SetCooperativeScheduler(false);return;
+                }
+                var outcome=cooperative.PumpHeldRequests(heldApp,
+                    cooperative.BackgroundClaimed?Lawn.MachineControl.GameBridge.HasLocalCapture(heldApp):PhysicalHandoffRequested(heldApp));
+                if(outcome==Lawn.MachineControl.CooperativeTick.Outcome.Wait){
+                    // Yield this MonoGame callback. A bounded event sleep avoids
+                    // spinning on an empty pipe in uncapped/software renderers.
+                    cooperative.WaitForCooperativeInput();
+                    return;
+                }
+                if(outcome==Lawn.MachineControl.CooperativeTick.Outcome.Commit){
+#if DESKTOP_VULKAN
+                    bool marked=DesktopTemporalRenderer.BeginSimulation(base.GraphicsDevice,heldApp,IsActive);
+                    try{heldApp.CommitPreparedMachineTick();}
+                    finally{if(marked)DesktopTemporalRenderer.EndSimulation(base.GraphicsDevice);}
+#else
+                    heldApp.CommitPreparedMachineTick();
+#endif
+                    ExactServiceOnly=false;
+                    FinishFrameworkUpdate(preparedFrameworkTime);
+                }
+                preparedFrameworkTime=null;
+                SetCooperativeScheduler(cooperative.HasCooperativeLease);
+                return;
+            }
+            SetCooperativeScheduler(cooperative?.HasCooperativeLease==true);
+#endif
 #if ANDROID_VULKAN_BRIDGE
             AndroidVulkanBridge.DrainReadyGraphics();
 #elif DESKTOP_VULKAN
@@ -437,10 +671,16 @@ namespace Sexy
             DesktopVulkanTextures.Drain();
             if (OperatingSystem.IsWindows()) desktopStartup.RunIfReady();
 #endif
-            if (!base.IsActive)
-            {
-                return;
-            }
+#if ANDROID_VULKAN_BRIDGE
+            if (!IsActive) return;
+#else
+            if (IsActive && !desktopFocus.Identified) desktopFocus.Identify();
+            if (!IsActive && !desktopFocus.CanAdvance()
+#if PVZ_MACHINE_CONTROL
+                && cooperative?.BackgroundRunEnabled!=true
+#endif
+                ) return;
+#endif
             if (GlobalStaticVars.gSexyAppBase.WantsToExit)
             {
                 base.Exit();
@@ -451,18 +691,54 @@ namespace Sexy
                 k=>wm.KeyDown((KeyCode)k),k=>wm.KeyUp((KeyCode)k),
                 k=>{int i=(int)k;if(i>=0&&i<wm.mKeyDown.Length)wm.mKeyDown[i]=false;});
 #endif
+#if ANDROID_VULKAN_BRIDGE
             HandleInput(gameTime);
+#else
+            if (IsActive)
+            {
+                // A key held while returning to the game is not a fresh key-down.
+                if (resumeInput) {
+                    previousKeyboardState=Keyboard.GetState();
+                    previousMouseState=Mouse.GetState();
+                    previousGamepadState=GamePad.GetState(PlayerIndex.One);
+                    resumeInput=previousKeyboardState.GetPressedKeyCount()!=0 ||
+                        previousMouseState.LeftButton==ButtonState.Pressed || previousMouseState.RightButton==ButtonState.Pressed ||
+                        previousMouseState.MiddleButton==ButtonState.Pressed ||
+                        previousGamepadState.Buttons.Back==ButtonState.Pressed;
+                }
+                else HandleInput(gameTime);
+            }
+#endif
 #if ANDROID_VULKAN_BRIDGE
             _androidIme.EndPoll();
 #endif
 #if DESKTOP_VULKAN
             temporalRenderer?.UpdatePresentationPolicy(GlobalStaticVars.gSexyAppBase as LawnApp);
-            bool markSimulation=DesktopTemporalRenderer.BeginSimulation(base.GraphicsDevice,GlobalStaticVars.gSexyAppBase as LawnApp,IsActive);
+            bool markSimulation=
+#if PVZ_MACHINE_CONTROL
+                cooperative?.HasCooperativeLease!=true&&
+#endif
+                DesktopTemporalRenderer.BeginSimulation(base.GraphicsDevice,GlobalStaticVars.gSexyAppBase as LawnApp,IsActive);
             try{GlobalStaticVars.gSexyAppBase.UpdateApp();}
             finally{if(markSimulation)DesktopTemporalRenderer.EndSimulation(base.GraphicsDevice);}
 #else
             GlobalStaticVars.gSexyAppBase.UpdateApp();
 #endif
+#if PVZ_MACHINE_CONTROL
+            if(cooperative?.HasPreparedTick==true){
+                ExactServiceOnly=true;
+                // MonoGame reuses GameTime. Give components the original unit
+                // and do not invoke them on service-only callbacks.
+                preparedFrameworkTime=new GameTime(gameTime.TotalGameTime,TargetElapsedTime,gameTime.IsRunningSlowly);
+                SetCooperativeScheduler(true);
+                return;
+            }
+#endif
+            FinishFrameworkUpdate(gameTime);
+        }
+
+        private void FinishFrameworkUpdate(GameTime gameTime)
+        {
             if (!Main.trialModeChecked)
             {
                 Main.trialModeChecked = true;
@@ -554,6 +830,9 @@ namespace Sexy
 #endif
         protected override void Draw(GameTime gameTime)
         {
+#if PVZ_MACHINE_CONTROL
+            long drawStart=Lawn.MachineControl.ExactPerf.Start();
+#endif
 #if ANDROID_VULKAN_BRIDGE
             AndroidSyncBoard();
 #endif
@@ -582,6 +861,9 @@ namespace Sexy
 #endif
                 base.Draw(gameTime);
             }
+#if PVZ_MACHINE_CONTROL
+            Lawn.MachineControl.ExactPerf.End("draw",drawStart,GlobalStaticVars.gLawnApp?.mBoard?.mMainCounter??-1);
+#endif
         }
 
 #if ANDROID_VULKAN_BRIDGE
@@ -696,7 +978,11 @@ namespace Sexy
             {
                 GlobalStaticVars.gSexyAppBase.BackButtonPress();
             }
-            TouchCollection state2 = TouchPanel.GetState();
+            TouchCollection state2 =
+#if PVZ_MACHINE_CONTROL
+                backgroundTouch ??
+#endif
+                TouchPanel.GetState();
             bool flag = false;
             foreach (TouchLocation touchLocation in state2)
             {
@@ -779,6 +1065,12 @@ namespace Sexy
 
         protected override void OnActivated(object sender, EventArgs args)
         {
+#if !ANDROID_VULKAN_BRIDGE
+            desktopFocus.Identify();
+#if PVZ_MACHINE_CONTROL
+            Lawn.MachineControl.GameBridge.Instance?.DesktopRegainedFocus();
+#endif
+#endif
             Main.trialModeChecked = false;
             if (GlobalStaticVars.gSexyAppBase != null)
             {
@@ -793,6 +1085,14 @@ namespace Sexy
 
         protected override void OnDeactivated(object sender, EventArgs args)
         {
+#if PVZ_MACHINE_CONTROL
+            var bridge=Lawn.MachineControl.GameBridge.Instance;
+            backgroundInputSampled=false;
+            if(bridge?.BackgroundRunEnabled!=true){
+                bridge?.CancelPrepared("sync-focus-lost");
+                preparedFrameworkTime=null;SetCooperativeScheduler(false);
+            }
+#endif
 #if ANDROID_VULKAN_BRIDGE
             _androidCaptured=false;
             _androidIme.Reset();
@@ -805,12 +1105,33 @@ namespace Sexy
                 return;
             }
 #endif
+#if ANDROID_VULKAN_BRIDGE
             GlobalStaticVars.gSexyAppBase.LostFocus();
+#else
+            resumeInput=true;
+            if (GlobalStaticVars.gSexyAppBase is not LawnApp desktopApp) {base.OnDeactivated(sender,args);return;}
+#if PVZ_MACHINE_CONTROL
+            bridge?.DesktopLostFocus(desktopApp);
+            if(bridge?.BackgroundRevoked==true){preparedFrameworkTime=null;SetCooperativeScheduler(false);SetBackgroundScheduler(false);}
+#endif
+            desktopApp.DesktopLostWindowFocus(
+#if PVZ_MACHINE_CONTROL
+                bridge==null||bridge.BackgroundRevoked
+#else
+                true
+#endif
+            );
+#endif
             if (!GlobalStaticVars.gSexyAppBase.mMusicInterface.isStopped)
             {
                 GlobalStaticVars.gSexyAppBase.mMusicInterface.PauseMusic();
             }
-            GlobalStaticVars.gSexyAppBase.AppEnteredBackground();
+            // A claimed background session is not application suspension;
+            // never save a half-prepared tick just because another window was selected.
+#if PVZ_MACHINE_CONTROL
+            if(bridge?.BackgroundRunEnabled!=true)
+#endif
+                GlobalStaticVars.gSexyAppBase.AppEnteredBackground();
             base.OnDeactivated(sender, args);
         }
 

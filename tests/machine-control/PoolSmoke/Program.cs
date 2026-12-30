@@ -66,9 +66,12 @@ class PoolSmoke : Sexy.Main
         var p = app.mScreenScales.InvMapTouch(new CGPoint(x,y)); var w = app.mWidgetManager;
         w.MouseMove((int)p.x,(int)p.y); w.MouseDown((int)p.x,(int)p.y,1); w.MouseUp((int)p.x,(int)p.y,1);
     }
+    protected virtual void BeforeQaNewGame(LawnApp app) {}
+    protected virtual void AfterQaNewGame(LawnApp app) {}
     protected override void Update(GameTime t)
     {
         base.Update(t);
+        if(ExactServiceOnly)return;
         if(clock.Elapsed.TotalMinutes > 6) { Exit(); return; }
         var app = GlobalStaticVars.gLawnApp;
         if(app == null) return;
@@ -130,7 +133,9 @@ class PoolSmoke : Sexy.Main
             app.mPlayerInfo.mPurchases[21] = 3;
             app.KillGameSelector();
             started = true;
+            BeforeQaNewGame(app);
             app.PreNewGame(fog ? GameMode.SurvivalEndlessStage4 : GameMode.SurvivalEndlessStage3, false);
+            AfterQaNewGame(app);
         }
     }
 }

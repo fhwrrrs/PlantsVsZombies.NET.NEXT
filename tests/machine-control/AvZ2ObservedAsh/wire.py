@@ -32,6 +32,8 @@ def main(out):
    result["prior_plant"]=run("prior",f(100,[doom])+f(101,[doom],[ok]),"identity is unverified")
    result["sleeping"]=run("sleeping",first+f(101,[(40,15,1,1,300,1)],[ok]),"identity is unverified")
    result["dup_intent"]=run("dup-intent",first+f(101,[doom],[ok,ok2]),"one recent unambiguous")
+   # Narrow original correction handling must not change the ordinary verifier.
+   result["dup_refused_ordinary"]=run("dup-intent",first+f(101,[doom],[ok,(2,"seed-not-ready",100)]),"one recent unambiguous")
    result["replaced"]=run("replaced",first+bind+f(102,[(42,15,1,1,300,0)]),"identity no longer uniquely present")
    result["missing_effect"]=run("missing-effect",first+bind+f(205),"identity effect missing by deadline")
    result["wrong_effect_id"]=run("wrong-effect-id",first+bind+f(203,events=[(1,42,15,1,1,202)])+f(205),"identity effect missing by deadline")

@@ -65,7 +65,7 @@ def run(game,driver,dotnet,output,mode):
                     plan=c.ask('avz-debug-read',q['epoch'],q['tick'])
                     assert plan.get('ok') and digest(plan['rows'])==r['sha256'],plan
                     if plan['wave']>=1:break
-                assert c.ask('sync','advance',q['epoch'],q['tick']).get('ok')
+                assert c.ask('sync','advance',q['epoch'],q['tick'],1000).get('ok')
                 n=q['tick'];q=wait(lambda:c.ask('sync','status'),lambda z:z.get('ok') and z.get('held') and z.get('tick',-1)>n)
             assert plan and plan['wave']==1,plan
             spawn=None

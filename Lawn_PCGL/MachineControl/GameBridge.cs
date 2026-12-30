@@ -14,11 +14,34 @@ internal sealed partial class GameBridge
     internal static GameBridge Instance { get; private set; }
     private readonly Protocol protocol = new();
     private readonly StdioChannel channel = new();
+    // Mode is fixed by the local process entry, never by a remote request,
+    // environment variable, desktop hook, or a private compatibility option.
+    private bool backgroundMode,backgroundClaimed,backgroundEngaged,backgroundRevoked;
+    private string backgroundRevocation;
+    private object backgroundRevocationContext;
+    internal bool BackgroundRunEnabled=>backgroundMode&&!backgroundRevoked;
+    internal bool BackgroundClaimed=>BackgroundRunEnabled&&backgroundClaimed&&!channel.Ended;
+    internal bool BackgroundEngaged=>BackgroundClaimed&&backgroundEngaged;
+    internal bool BackgroundRevoked=>backgroundRevoked;
+    internal static bool HasLocalCapture(LawnApp app)=>app?.mWidgetManager is {} w&&
+        (w.mActualDownButtons!=0||w.mDownButtons!=0||w.mLastDownWidget!=null);
+    private object BackgroundState()=>new {ok=true,profile="background-owned-v1",enabled=backgroundMode,
+        claimed=BackgroundClaimed,engaged=BackgroundEngaged,revoked=backgroundRevoked,
+        reason=backgroundRevocation,focused=!desktopUnfocused,revocation=backgroundRevocationContext};
+    internal void ObserveBackgroundFocus(bool focused)
+    {
+        if(!backgroundMode||desktopUnfocused==!focused)return;
+        desktopUnfocused=!focused;keyEdges.Clear();
+    }
     internal static bool ControlRun { get; private set; }
     private WaveControl waves;
     private OrdinaryOps ordinary;
     private VisibleFrame visible;
     private DeckRoster deckRoster; // initialized only by explicit read-only preview request
+    // Explicit legacy compatibility launch only. No arbitrary private mod,
+    // debug state mutation, or protocol option can enable this capability.
+    private PrivateRosterScenario legacyExactRoster;
+    private const string LegacyExactRosterProfile="legacy-avz-exact-roster-v1";
     private ScriptHud hud; // explicit script-only render overlay
     private AutoCollect autoCollect; // lazily created by an explicit v2 config
     private Board inputBoard;
@@ -235,7 +258,7 @@ internal sealed partial class GameBridge
     internal static void ObserveBoardKey(Board board,KeyCode key)
     {
         var bridge=Instance;
-        if(bridge==null||!bridge.syncArmed||bridge.boardKeys.Count==0)return;
+        if(bridge==null||bridge.desktopUnfocused||!bridge.syncArmed||bridge.boardKeys.Count==0)return;
         int code=(int)key;
         if(!bridge.boardKeys.Contains(code)||!ReferenceEquals(board,bridge.inputBoard)||
            bridge.keyEpoch!=bridge.protocol.Epoch||board.mApp==null||!Active(board.mApp)||
@@ -294,7 +317,7 @@ internal sealed partial class GameBridge
     private static bool MenuClick(LawnApp app,Widget owner,int x,int y,Action refresh=null)
     {
         var wm=app.mWidgetManager;
-        if(!wm.mHasFocus||wm.mActualDownButtons!=0||wm.mDownButtons!=0||wm.mLastDownWidget!=null||
+        if((!wm.mHasFocus&&Instance?.BackgroundClaimed!=true)||wm.mActualDownButtons!=0||wm.mDownButtons!=0||wm.mLastDownWidget!=null||
            wm.GetWidgetAt(x,y)!=owner)return false;
         wm.MouseMove(x,y);refresh?.Invoke();
         if(wm.GetWidgetAt(x,y)!=owner)return false;
@@ -829,10 +852,14 @@ internal sealed partial class GameBridge
     private void MarkScriptInput() => scriptedInput=true;
     internal static bool Start() => Open(false);
     internal static bool StartV2() => Open(true);
-    private static bool Open(bool v2)
+    internal static bool StartBackgroundV2() => Open(true,true);
+    internal static bool StartLegacyExactRosterBackgroundV2() => Open(true,true,true);
+    private static bool Open(bool v2,bool background=false,bool legacyRoster=false)
     {
-        if (!Console.IsInputRedirected || !Console.IsOutputRedirected) return false;
-        var bridge = new GameBridge();
+        if (!Console.IsInputRedirected || !Console.IsOutputRedirected||Instance!=null||background&&!v2) return false;
+        var bridge = new GameBridge{backgroundMode=background};
+        // Cannot be reached from any ordinary CLI/AI training startup.
+        if(legacyRoster){if(!background||!v2)return false;bridge.legacyExactRoster=new PrivateRosterScenario();}
         if (v2) {bridge.waves = new WaveControl(); bridge.ordinary=new OrdinaryOps(); bridge.visible=new VisibleFrame();bridge.markAttempt=bridge.MarkScriptInput;}
         Instance = bridge;
         ControlRun = true;
@@ -847,6 +874,146 @@ internal sealed partial class GameBridge
         !app.mEasyPlantingCheat && !board.HasLevelAwardDropped() &&
         (app.IsAdventureMode() || app.IsQuickPlayMode() || app.IsSurvivalMode());
 
+    // Every exact lease is cooperative. Native debugging fast/slow motion
+    // is not script pacing: reject or revoke the lease, never park Update.
+    private bool CanCooperate(LawnApp app)=>!GlobalStaticVars.gFastMo&&!GlobalStaticVars.gSlowMo&&
+        app.mLoadingThreadCompleted&&app.mLoaded&&(BackgroundClaimed||app.mWidgetManager.mHasFocus);
+    private int syncPaceMilli=CooperativeTick.DefaultPaceMilli;
+    private sealed record PreparedTick(Board Board,long Epoch,int Tick,Func<string,object> Request,
+        Func<bool> Lease,Action<bool> Finish);
+    private PreparedTick prepared;
+    private Board interruptedBoard;
+    private int interruptedTick;
+    internal bool TakeInterruptedPrelude(LawnApp app)
+    {
+        var board=interruptedBoard;interruptedBoard=null;
+        return board!=null&&ReferenceEquals(board,app.mBoard)&&board.mMainCounter==interruptedTick;
+    }
+    private readonly CooperativeTick coopClock=new(Stopwatch.Frequency);
+    internal bool HasPreparedTick=>prepared!=null;
+    internal bool HasCooperativeLease=>syncArmed&&syncEpoch>=0;
+    internal void WaitForCooperativeInput()
+    {
+        long start=ExactPerf.Start();channel.WaitBriefly();ExactPerf.End("coopWait",start,prepared?.Tick??-1);
+    }
+    internal void MarkCommitStart()
+    {
+        if(HasCooperativeLease){
+            long now=Stopwatch.GetTimestamp();coopClock.MarkActualStart(now);
+            ExactPerf.Point("clockMark",now,inputTick);
+        }
+        else coopClock.Reset();
+    }
+    internal void CancelPrepared(string reason)
+    {
+        var h=prepared;
+        if(h==null)return;
+        prepared=null;interruptedBoard=h.Board;interruptedTick=h.Tick;
+        syncArmed=false; syncRelease=false; coopClock.Reset();
+        // A request which already received a native receipt is never replayed.
+        // Reject one still outstanding rather than executing it on stale state.
+        channel.Poll(_=>Protocol.Error(reason)); h.Finish(false);
+    }
+    internal CooperativeTick.Outcome PumpHeldRequests(LawnApp app,bool physicalDown)
+    {
+        var h=prepared??throw new InvalidOperationException("no prepared exact tick");
+        bool valid=!channel.Ended&&ReferenceEquals(h.Board,app.mBoard)&&h.Tick==app.mBoard?.mMainCounter&&
+            h.Epoch==protocol.Epoch&&Active(app)&&!physicalDown&&CanCooperate(app);
+        if(!valid){
+            if(BackgroundEngaged&&(physicalDown||ReferenceEquals(h.Board,app.mBoard)&&h.Board.mPaused))
+                RevokeBackgroundOwner(app,physicalDown?"user-local-capture":"game-paused");
+            else CancelPrepared(physicalDown?"user-dragging":"sync-lease-invalidated");
+            return CooperativeTick.Outcome.Cancel;
+        }
+        // Poll, do not park the game thread inside a held turn. Each callback
+        // serves at most four requests; the existing 96-request total remains.
+        for(int i=0;i<4&&syncArmed&&!syncRelease&&syncRequests<SyncRequestsPerTick&&h.Lease();i++){
+            if(!channel.Poll(h.Request))break;
+            syncRequests++;
+        }
+        if(!syncArmed){
+            // sync end is a real release. Finish the already-prepared native
+            // turn once, not once now and again on the next framework Update.
+            prepared=null;h.Finish(true);return CooperativeTick.Outcome.Commit;
+        }
+        var outcome=coopClock.Assess(Stopwatch.GetTimestamp(),true,syncRelease,h.Lease(),syncRequests<SyncRequestsPerTick,syncPaceMilli);
+        if(outcome==CooperativeTick.Outcome.Cancel){
+            // Valid board, but controller timed out / exceeded request budget.
+            // Disarm and resume ordinary gameplay WITHOUT re-stepping the prelude.
+            prepared=null;syncArmed=false;syncRelease=false;coopClock.Reset();
+            if(BackgroundClaimed)RevokeBackgroundOwner(app,"sync-lease-expired");
+            channel.Poll(_=>Protocol.Error("sync-lease-expired"));h.Finish(true);
+            return CooperativeTick.Outcome.Commit;
+        }
+        else if(outcome==CooperativeTick.Outcome.Commit){prepared=null;h.Finish(true);}
+        return outcome;
+    }
+
+    // Real window focus is independent of explicitly owned background
+    // operation. Foreground-only sessions keep their original focus gate.
+    private bool desktopUnfocused;
+    internal void DesktopLostFocus(LawnApp app)
+    {
+        desktopUnfocused=true;
+        if(BackgroundRunEnabled){
+            keyEdges.Clear(); // no game key capture from other windows
+            if(BackgroundEngaged&&HasLocalCapture(app))RevokeBackgroundOwner(app,"user-local-capture");
+            return;
+        }
+        InvalidateControl(app,"sync-focus-lost");
+        RejectUnfocusedRequest();
+    }
+    internal void RevokeBackgroundOwner(LawnApp app,string reason)
+    {
+        if(!backgroundMode||backgroundRevoked)return;
+        backgroundRevocationContext=new {
+            scene=app.mGameScene.ToString(),tick=app.mBoard?.mMainCounter,focused=!desktopUnfocused,
+            claimed=backgroundClaimed,engaged=backgroundEngaged,localCapture=HasLocalCapture(app),
+            paused=app.mBoard?.mPaused,loaded=app.mLoaded
+        };
+        backgroundRevoked=true;backgroundRevocation=reason;
+        backgroundClaimed=false;backgroundEngaged=false;
+        InvalidateControl(app,"background-owner-revoked");
+    }
+    private void InvalidateControl(LawnApp app,string reason)
+    {
+        CancelPrepared(reason);
+        syncArmed=false;syncRelease=false;coopClock.Reset();ClearBoardKeys();
+        var b=app.mBoard;int tick=b?.mMainCounter??0;
+        protocol.Step(b,false,tick,_=>throw new InvalidOperationException("inactive input"));
+        waves?.Step(b,protocol.Epoch,false,tick,b?.mCurrentWave??0,b?.mNumWaves??0,_=>"inactive");
+        ordinary?.Epoch(protocol.Epoch);autoCollect=null;
+#if PVZ_AVZ_PRIVATE_COMPAT
+        AbortPrivateWavelength(tick);ClearPrivateFreeze();ClearPrivateMaid();ClearPrivateScopedMods();
+#endif
+    }
+    private void RejectUnfocusedRequest()=>channel.Poll(_=>Protocol.Error("desktop-unfocused"));
+    internal void DesktopRegainedFocus()
+    {
+        if(!desktopUnfocused)return;
+        if(!BackgroundRunEnabled&&!backgroundRevoked)RejectUnfocusedRequest();
+        desktopUnfocused=false;keyEdges.Clear();
+    }
+    // A user takeover is terminal for this parent's authorization. Retain
+    // diagnostics and already-produced receipts, never permit a re-arm.
+    private object RevokedRequest(string s,LawnApp app)
+    {
+        int tick=app.mBoard?.mMainCounter??0;
+        if(s=="background state")return BackgroundState();
+        if(s=="sync status")return new {ok=true,armed=false,held=false,epoch=protocol.Epoch,tick};
+        if(s=="sync end"){ExactPerf.SessionEnd();return new {ok=true,result="ended"};}
+        if(s.StartsWith("v1 result ",StringComparison.Ordinal))return protocol.Request(s.Substring(3),_=>null);
+        if(s.StartsWith("ack ",StringComparison.Ordinal))return waves.Request(s,()=>null);
+        return new {ok=false,error="background-owner-revoked",reason=backgroundRevocation,revocation=backgroundRevocationContext};
+    }
+    // A hidden or never-focused window may no longer advance after handoff.
+    // Service terminal diagnostics without advancing gameplay or accepting actions.
+    internal void PollRevoked(LawnApp app)
+    {
+        if(!backgroundRevoked)return;
+        if(channel.Ended){protocol.Disconnect();autoCollect=null;hud?.Dispose();hud=null;Instance=null;return;}
+        channel.Poll(s=>RevokedRequest(s,app));
+    }
     internal void BeforeUpdate(LawnApp app)
     {
         if (channel.Ended)
@@ -856,6 +1023,8 @@ internal sealed partial class GameBridge
 #endif
             protocol.Disconnect();autoCollect=null;hud?.Dispose();hud=null;Instance=null;return;
         }
+        if(backgroundRevoked){channel.Poll(s=>RevokedRequest(s,app));return;}
+        if(desktopUnfocused&&!BackgroundRunEnabled){RejectUnfocusedRequest();return;}
         Board b = app.mBoard;
         bool active=Active(app);
         int tick=b?.mMainCounter ?? 0;
@@ -892,11 +1061,47 @@ internal sealed partial class GameBridge
             waves.Step(b,protocol.Epoch,active,tick,b?.mCurrentWave??0,b?.mNumWaves??0,card=>Plant(app,card),
                 CommittedWaveGate.Read(app,active),chooser,Perform,intro,markAttempt);
             if(active)ordinary.After(app,card=>{scriptedInput=true;return Plant(app,card);});
-            if(syncArmed&&syncEpoch>=0&&(!active||syncEpoch!=protocol.Epoch)){syncArmed=false;ClearBoardKeys();}
+            if(syncArmed&&syncEpoch>=0&&(!active||syncEpoch!=protocol.Epoch||!CanCooperate(app))){
+                syncArmed=false;ClearBoardKeys();coopClock.Reset();
+#if PVZ_AVZ_PRIVATE_COMPAT
+                AbortPrivateWavelength(tick);ClearPrivateFreeze();ClearPrivateMaid();ClearPrivateScopedMods();
+#endif
+            }
             syncRelease=false;syncRequests=0;
             long syncDeadline=0;
             object Request(string s)
             {
+                long start=ExactPerf.Start();
+                try{return DispatchRequest(s);}
+                finally{ExactPerf.End("rpcService",start,tick);}
+            }
+            object DispatchRequest(string s)
+            {
+                if(s=="background state")return BackgroundState();
+                if(s=="background claim"){
+                    if(!BackgroundRunEnabled)return Protocol.Error("background-mode-not-authorized");
+                    if(HasLocalCapture(app)||b?.mCursorObject is {} cursor&&cursor.mCursorType!=CursorType.Normal)
+                        return Protocol.Error("user-dragging");
+                    backgroundClaimed=true;backgroundEngaged=true;
+                    return new {ok=true,result="owned",profile="background-owned-v1"};
+                }
+                if(s=="avz-legacy-exact-roster-info")
+                    return legacyExactRoster!=null
+                        ?new {ok=true,profile=LegacyExactRosterProfile,isolatedOnly=true,altersWavePlan=true}
+                        :Protocol.Error("legacy-exact-roster-disabled");
+                if(backgroundMode&&!BackgroundClaimed&&s!="capabilities"&&s!="sync pacing")
+                    return Protocol.Error("background-owner-required");
+                if(s=="avz-legacy-exact-roster-current"||s.StartsWith("avz-legacy-exact-roster-config ",StringComparison.Ordinal))
+                {
+                    if(legacyExactRoster==null||!BackgroundClaimed)return Protocol.Error("legacy-exact-roster-disabled");
+                    if(s=="avz-legacy-exact-roster-current")
+                        return legacyExactRoster.Current(app,protocol.Epoch,tick,LegacyExactRosterProfile);
+                    return legacyExactRoster.ConfigureExact(app,s,protocol.Epoch,tick,()=>deckRoster?.Invalidate(),LegacyExactRosterProfile);
+                }
+                // If re-rendering the exact preview failed, do not proceed with
+                // damaged chooser or an implicitly natural plan. Restart only.
+                if(legacyExactRoster?.Poisoned==true&&s!="sync end"&&s!="roundstate")
+                    return Protocol.Error("legacy-exact-roster-invalidated-restart");
 #if PVZ_AVZ_PRIVATE_COMPAT
                 if(s=="avz-debug-legacy-initial-load"||s.StartsWith("avz-debug-legacy-initial-load ",StringComparison.Ordinal))
                     return LegacyInitialLoadRequest(app,s);
@@ -957,13 +1162,19 @@ internal sealed partial class GameBridge
                 if(s=="avz-debug-maid-info"||s.StartsWith("avz-debug-maid ",StringComparison.Ordinal))
                     return PrivateMaidRequest(app,s,active,tick);
 #endif
+                if(s=="sync pacing")
+                    return new {ok=true,profile="cooperative-v2",defaultUs=10000,minimumUs=1000,
+                        minPaceMilli=CooperativeTick.MinPaceMilli,maxPaceMilli=CooperativeTick.MaxPaceMilli};
                 if(s=="sync arm")
                 {
-                    if(syncArmed||(!active&&!intro))return Protocol.Error("sync-unavailable");
+                    if(syncArmed||(!active&&!intro)||!CanCooperate(app))return Protocol.Error("sync-unavailable");
+                    syncPaceMilli=CooperativeTick.DefaultPaceMilli;coopClock.Reset();
+                    if(BackgroundClaimed)backgroundEngaged=true;
                     syncArmed=true;syncEpoch=active?protocol.Epoch:-1;syncTicks=0;
                     return new {ok=true,result="armed",epoch=syncEpoch,tick};
                 }
                 if(s=="sync end") {
+                    ExactPerf.SessionEnd();
 #if PVZ_AVZ_PRIVATE_COMPAT
                     AbortPrivateWavelength(tick);ClearPrivateFreeze();ClearPrivateMaid();ClearPrivateScopedMods();ClearPrivateTerminalRead();
 #endif
@@ -974,10 +1185,22 @@ internal sealed partial class GameBridge
                     if(!syncArmed||!active||syncRelease)return Protocol.Error("sync-unavailable");
                     var f=s.Split(' ',StringSplitOptions.RemoveEmptyEntries);
                     if(f.Length==4&&f[1]=="advance")
+                        return Protocol.Error("sync-explicit-pace-required");
+                    if((f.Length==4&&f[1]=="intent")||(f.Length==5&&f[1]=="advance"))
                     {
+                        bool intent=f[1]=="intent";
+                        if(prepared==null)
+                            return Protocol.Error("sync-native-pace-unavailable");
                         if(!long.TryParse(f[2],NumberStyles.None,CultureInfo.InvariantCulture,out long e)||e!=protocol.Epoch||
                            !int.TryParse(f[3],NumberStyles.None,CultureInfo.InvariantCulture,out int n)||n!=tick)return Protocol.Error("sync-stale-observation");
-                        syncRelease=true;return new {ok=true,result="advanced",epoch=e,tick=n};
+                        int pace=CooperativeTick.DefaultPaceMilli;
+                        if(f.Length==5&&(!int.TryParse(f[4],NumberStyles.None,CultureInfo.InvariantCulture,out pace)||
+                           pace is <CooperativeTick.MinPaceMilli or >CooperativeTick.MaxPaceMilli))
+                            return Protocol.Error("sync-invalid-pace");
+                        syncPaceMilli=pace;syncRelease=true;
+                        // "released" confirms only that no more same-tick work
+                        // is allowed, never that Board.Update already ran.
+                        return new {ok=true,result=intent?"released":"advanced",epoch=e,tick=n};
                     }
                     if(f.Length>=5&&f[1]=="nowop")return waves.ExactNow(f,card=>Plant(app,card),Perform,markAttempt);
                     if(f.Length>=5&&f[1]=="cardproof"){
@@ -1027,11 +1250,12 @@ internal sealed partial class GameBridge
             // rejection table while the lease still carries chooser epoch -1.
             if(InputDiag)InputTrace(app,"held-check",tick);
             if(syncArmed&&active&&syncEpoch<0)syncEpoch=protocol.Epoch;
-            channel.Poll(Request);
+            if(!(syncArmed&&active&&CanCooperate(app)))
+                channel.Poll(Request);
             if(syncArmed&&active)
             {
                 if(syncEpoch<0)syncEpoch=protocol.Epoch;
-                if(syncEpoch!=protocol.Epoch||++syncTicks>SyncTickLimit)syncArmed=false;
+                if(syncEpoch!=protocol.Epoch||!CanCooperate(app)||++syncTicks>SyncTickLimit)syncArmed=false;
                 else
                 {
                     if(syncDeadline==0)syncDeadline=Stopwatch.GetTimestamp()+2*Stopwatch.Frequency;
@@ -1043,15 +1267,23 @@ internal sealed partial class GameBridge
 #endif
                         return now<syncDeadline;
                     }
-                    while(syncArmed&&!syncRelease&&!channel.Ended&&Lease()&&syncRequests<SyncRequestsPerTick)
-                    {
-                        if(channel.Poll(Request))syncRequests++;else channel.WaitForInput();
-                    }
+                    // Protocol/waves/ordinary and the app prelude ran ONCE.
+                    // Always suspend into the cooperative continuation. There
+                    // is no blocking fallback when the lease becomes invalid.
+                    coopClock.BeginIfNeeded(Stopwatch.GetTimestamp());
+                    prepared=new PreparedTick(b,protocol.Epoch,tick,Request,Lease,commit=>{
 #if PVZ_AVZ_PRIVATE_COMPAT
-                    ClearPrivateFreeze();
+                        ClearPrivateFreeze();
 #endif
-                    // A lost/slow controller must not strand or freeze a game.
-                    if(!syncRelease)syncArmed=false;
+                        if(!syncArmed){ClearBoardKeys();
+#if PVZ_AVZ_PRIVATE_COMPAT
+                            AbortPrivateWavelength(tick);ClearPrivateMaid();ClearPrivateScopedMods();
+#endif
+                        }
+                        if(commit&&!channel.Ended&&autoCollect?.Enabled==true)
+                            autoCollect.Step(app,protocol.Epoch,tick,active,scriptedInput,CollectVerified);
+                    });
+                    return;
                 }
                 if(!syncArmed){ClearBoardKeys();
 #if PVZ_AVZ_PRIVATE_COMPAT
@@ -1175,6 +1407,7 @@ internal sealed partial class GameBridge
         string pickup=Dispatch(app,new Protocol.Input("shovel",0,0));
         if(pickup!="dispatched")return pickup;
         if(b.mCursorObject.mCursorType!=CursorType.Shovel)return "shovel-not-picked";
+        b.MachineShovelPassthrough=true;
         try
         {
             int x=(int)((b.GridToPixelX(col,row)+40)*Constants.S),y=(int)((b.GridToPixelY(col,row)+40)*Constants.S);
@@ -1227,12 +1460,12 @@ internal sealed partial class GameBridge
             }
             else
             {
-                var res=Dispatch(app,new Protocol.Input("cell",row+1,col+1));
+                var res=Dispatch(app,new Protocol.Input("cell",row+1,col+1),p);
                 if(res!="dispatched")return res;
             }
             return b.mPlantsShoveled==count+1 && (p.mDead||!b.mPlants.Contains(p))?"shoveled":"shovel-unconfirmed";
         }
-        finally {if(b.mCursorObject.mCursorType==CursorType.Shovel)b.ClearCursor();}
+        finally {b.MachineShovelPassthrough=false;if(b.mCursorObject.mCursorType==CursorType.Shovel)b.ClearCursor();}
     }
 
     private static object Snapshot(LawnApp app, int page, bool all=false)
@@ -1362,14 +1595,15 @@ internal sealed partial class GameBridge
     private static (int actual,int down,object widget,bool focus,int left,int right,int middle)? r4Last;
     private static void InputTrace(LawnApp app,string phase,int tick,bool force=false){
         if(!InputDiag||app?.mWidgetManager==null)return;
-        var w=app.mWidgetManager;var m=Microsoft.Xna.Framework.Input.Mouse.GetState();
+        var w=app.mWidgetManager;
+        var m=Instance is {backgroundMode:true,desktopUnfocused:true}?default:Microsoft.Xna.Framework.Input.Mouse.GetState();
         var key=(w.mActualDownButtons,w.mDownButtons,(object)w.mLastDownWidget,w.mHasFocus,(int)m.LeftButton,(int)m.RightButton,(int)m.MiddleButton);
         if(!force&&r4Last.HasValue&&r4Last.Value.Equals(key))return;
         r4Last=key;
         Console.WriteLine($"PVZ_R4_INPUT phase={phase} tick={tick} actual={w.mActualDownButtons} down={w.mDownButtons} widget={w.mLastDownWidget?.GetType().Name??"none"} focus={w.mHasFocus} left={m.LeftButton} right={m.RightButton} middle={m.MiddleButton}");
     }
     private static readonly bool TraceOcclusion = Environment.GetEnvironmentVariable("PVZ_R4_HIT_DIAG")=="1";
-    private static string Dispatch(LawnApp app, Protocol.Input a)
+    private static string Dispatch(LawnApp app, Protocol.Input a, Plant verifiedShovel=null)
     {
         if (!Active(app)) return "inactive";
         Board b = app.mBoard;
@@ -1419,11 +1653,16 @@ internal sealed partial class GameBridge
         // It invokes MouseUpWithPlant and rechecks native CanPlantAt, packet cost/cooldown and position.
         // Whitelist only that precise desktop case: all modal/widget/drag/seed-slot checks remain real.
         bool bankPlantOverCoin=a.Verb=="cell" && b.mCursorObject.mCursorType==CursorType.PlantFromBank &&
-            hit.mObjectType==GameObjectType.Coin && hit.mObject is Coin;
+            hit.mObjectType==GameObjectType.Coin && hit.mObject is Coin bankDrop && CobControl.PassiveDropAt(b,bankDrop,x,y);
+        bool shovelOverCoin=a.Verb=="cell" && verifiedShovel!=null &&
+            b.mCursorObject.mCursorType==CursorType.Shovel &&
+            hit.mObjectType==GameObjectType.Coin && hit.mObject is Coin shovelDrop &&
+            CobControl.PassiveDropAt(b,shovelDrop,x,y) &&
+            ReferenceEquals(b.ToolHitTest(x,y,false).mObject,verifiedShovel);
         bool blocked=(seed != null && hit.mObject != seed) || (coin != null && hit.mObject != coin) ||
             (a.Verb == "shovel" && hit.mObjectType != GameObjectType.Shovel) ||
-            (a.Verb == "cell" && hit.mObjectType != GameObjectType.None && hit.mObjectType != GameObjectType.Plant && !bankPlantOverCoin);
-        if(TraceOcclusion && (blocked||bankPlantOverCoin))
+            (a.Verb == "cell" && hit.mObjectType != GameObjectType.None && hit.mObjectType != GameObjectType.Plant && !bankPlantOverCoin && !shovelOverCoin);
+        if(TraceOcclusion && (blocked||bankPlantOverCoin||shovelOverCoin))
             Console.WriteLine($"PVZ_R4_HIT blocked={blocked} tick={b.mMainCounter} verb={a.Verb} a={a.A} b={a.B} x={x} y={y} cursor={b.mCursorObject.mCursorType} hit={hit.mObjectType} dropId={(hit.mObject is Coin drop?drop.ControlId:-1)}");
         if(blocked)return "occluded";
         wm.MouseDown(ax,ay,1);

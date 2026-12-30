@@ -309,6 +309,7 @@ partial class MaintenanceSmoke : Sexy.Main
     {
         if(ReplayQaBeforeUpdate())return;
         base.Update(t);
+        if(ExactServiceOnly)return;
         if(clock.Elapsed.TotalMinutes > 6) { Exit(); return; }
         var app = GlobalStaticVars.gLawnApp;
         if(app == null) return;
@@ -417,6 +418,18 @@ partial class MaintenanceSmoke : Sexy.Main
                 // Normal fog fixture leaves all game state untouched. The ash QA mode
                 // alone sets a finite disposable starting budget before observations.
                 if(Environment.GetEnvironmentVariable("PVZ_DSL_ASH_QA")=="1")b.mSunMoney=1500; // isolated finite setup only
+                if(Environment.GetEnvironmentVariable("PVZ_QA_ASH_OVERLAP_FIXTURE")=="1"){
+                    // Synthetic isolated starting formation only; from here the
+                    // Squash must naturally find/attack the nearby zombie.
+                    // Match an established survival round with the Ice card ready.
+                    // Set its starting cooldown only; native card use/receipt is not faked.
+                    var ice=b.mSeedBank.mSeedPackets.Take(b.mSeedBank.mNumPackets).Single(p=>p.mPacketType==SeedType.Iceshroom);
+                    ice.mRefreshCounter=ice.mRefreshTime;
+                    var squash=b.AddPlant(8,0,SeedType.Squash,SeedType.None);
+                    var target=b.AddZombieInRow(ZombieType.Normal,0,0);
+                    target.mPosX=squash.mX+65;target.mX=(int)target.mPosX;
+                    Console.WriteLine($"POOLQA ash-overlap-start {b.mMainCounter} {squash.mX} {target.mPosX}");
+                }
                 if(Environment.GetEnvironmentVariable("PVZ_COBSTATE_FOG_QA")=="1"){
                     // Independent disposable setup only. Use actual displayed
                     // fog visibility to choose one clear and one obscured cob.

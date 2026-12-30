@@ -11,6 +11,13 @@ PINS={
 "789f9b6c77756779945e5228efb2e3630e52de5464d540718327aff0283aa96a":("220630",[]),
 }
 def digest(b):return hashlib.sha256(b).hexdigest()
+def verified_sample_group(root):
+    """Audit the stated six exact files or stop without publishing a zero/partial result."""
+    rows = [(p, p.read_bytes()) for p in sorted(root.glob("*/*.cpp"))]
+    if len(rows) != len(PINS) or {digest(raw) for _, raw in rows} != set(PINS):
+        raise ValueError(f"expected all {len(PINS)} distinct pinned legacy samples; found {len(rows)} files")
+    return rows
+
 def transform(raw,version,*,guard_only=False):
     # Process one physical line at a time. No regex is allowed to consume a
     # newline or the first code line inside a matched preprocessor branch.
@@ -72,6 +79,7 @@ def main():
     a.add_argument("--accept-unverified-port",action="store_true")
     modes=a.add_mutually_exclusive_group()
     modes.add_argument("--accept-private-exact-roster-port",action="store_true")
+    modes.add_argument("--accept-live-exact-roster-port",action="store_true")
     modes.add_argument("--accept-natural-roster-port",action="store_true")
     a.add_argument("--accept-fight-close-port",action="store_true")
     x=a.parse_args();raw=x.source.read_bytes();sha=digest(raw)
@@ -95,7 +103,7 @@ def main():
         "execution_proven":False,"full_original_equivalence":False}
     if ver=="200915":
         result["status"]="REJECT_REQUIRES_DYNAMIC_CONVERTER";result["converter"]="dynamic_convert.py --accept-dynamic-private-port";print(json.dumps(result,ensure_ascii=False));return 3
-    if not x.accept_unverified_port or x.output is None or not (x.accept_private_exact_roster_port or x.accept_natural_roster_port):
+    if not x.accept_unverified_port or x.output is None or not (x.accept_private_exact_roster_port or x.accept_live_exact_roster_port or x.accept_natural_roster_port):
         result["status"]="REJECT_NEEDS_EXPLICIT_PORT_APPROVAL_AND_NEW_OUTPUT";print(json.dumps(result,ensure_ascii=False));return 3
     if x.accept_natural_roster_port and ver!="220630":
         result["status"]="REJECT_NATURAL_ROSTER_FOR_THIS_SAMPLE";print(json.dumps(result,ensure_ascii=False));return 3
@@ -104,10 +112,11 @@ def main():
     out,edits=transform(raw,ver)
     if x.output.resolve()==x.source.resolve() or x.output.exists():raise SystemExit("refuse overwrite")
     with x.output.open("xb") as fh:fh.write(out)
-    defines=["PVZNEXT_LEGACY_EXACT_ROSTER_PORT" if x.accept_private_exact_roster_port else "PVZ_NEXT_NATURAL_ROSTER_PORT"]
+    defines=["PVZNEXT_LEGACY_EXACT_ROSTER_PORT" if x.accept_private_exact_roster_port else "PVZNEXT_LEGACY_LIVE_EXACT_ROSTER_PORT" if x.accept_live_exact_roster_port else "PVZ_NEXT_NATURAL_ROSTER_PORT"]
+    if x.accept_live_exact_roster_port:defines.append("PVZNEXT_LEGACY_PRESERVE_FLAG_BUNGEES="+str(int(ver!="220630")))
     if needs_close:defines.append("PVZNEXT_LEGACY_FIGHT_CLOSE_PORT")
     result.update(status="EMITTED_COMPILE_ONLY_PORT",sha256=digest(out),edits=edits,
                   compile_definitions=defines,original_unchanged=digest(x.source.read_bytes())==sha,
-                  profile="isolated-private-exact-roster" if x.accept_private_exact_roster_port else "natural-roster-different-from-original")
+                  profile="isolated-private-exact-roster" if x.accept_private_exact_roster_port else "legacy-exact-roster-only-live" if x.accept_live_exact_roster_port else "natural-roster-different-from-original")
     print(json.dumps(result,ensure_ascii=False));return 0
 if __name__=="__main__":sys.exit(main())

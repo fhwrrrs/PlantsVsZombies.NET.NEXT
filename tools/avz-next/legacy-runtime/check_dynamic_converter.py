@@ -1,3 +1,4 @@
+if not __debug__:raise SystemExit("QA assertions disabled: run Python without -O/-OO")
 from pathlib import Path
 import os,re,json,tempfile,subprocess
 from dynamic_convert import dynamic_transform,reverse_ledger,restore_bytes,mask_code,PIN

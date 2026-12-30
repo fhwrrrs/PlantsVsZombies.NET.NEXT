@@ -10,6 +10,7 @@ PINS={
 "processor.h":"b9a2c65bb62f2fb5d2bb3a88ab1718e6da7ec4ed48cac83ed2775abe8cf18267",
 "util.h":"851e8778c249a22546c23ac1752f5d34a68ad20dfbf745522c24b3887573c879",
 "main.cpp":"e55757867e577bd2a78423199ec6e440b3e24f2e98e42ebeb9b96f0a5c92add8"}
+GENERATED_NAMES=frozenset(PINS)|{"libavz.h","temporal_port.h"}
 def sha(b):return hashlib.sha256(b).hexdigest()
 class Rewrite:
     def __init__(self,raw):
@@ -62,11 +63,14 @@ def transform(source):
     r.exact('AZombie* z)','const TemporalNativeZombie* z)','actual private predicate arg',2)
     r.exact('AZombie* zombie','const TemporalNativeZombie* zombie','actual private geometry arg',4)
     r.exact('auto PlantRejectType = AAsm::GetPlantRejectType(type, row - 1, col - 1);','auto PlantRejectType = AAsm::GetPlantRejectType(type, row - 1, col - 1);\n    if(PlantRejectType==AAsm::UNAVAILABLE)throw std::logic_error("native plant rejection observation unavailable");','unknown placement prerequisite fails closed')
+    r.exact('inline void UseCard(APlantType plant_type, int row, int col)', 'inline void UseCard(APlantType plant_type, int row, int col, const void* repairOwner = nullptr)', 'explicit identity only for the two recurring missing-fume repair callers', 1)
+    r.exact('    ACoLaunch([=]() -> ACoroutine {\n        co_await [=] { return cresc::Plantable(type, row, col); };', '    if (repairOwner) {\n        TemporalPlantIntent::wait(repairOwner, plant_type, row, col, [=] { return cresc::Plantable(type, row, col); });\n        return;\n    }\n    ACoLaunch([=]() -> ACoroutine {\n        co_await [=] { return cresc::Plantable(type, row, col); };', 'coalesce wait only for marked ongoing repairs; all unmarked original coroutines preserved', 1)
     r.block('inline void KeyController(float speed)','#endif //!__GLOBAL_H__',
             'inline void KeyController(float speed){TemporalKeyController(speed);}\n\n',
             'explicit native focus key/host pace migration; original modal deferred cancellation absent')
     rewrites['global.h']=r
     r=Rewrite(raw['processor.h'])
+    r.exact('UseCard(AFUME_SHROOM, row, col);', 'UseCard(AFUME_SHROOM, row, col, this);', 'mark only the two repeated missing-fume maintenance callers', 2)
     r.exact('std::vector<AZombie*>','std::vector<TemporalZombieHandle>','owned current-frame view with token',3)
     r.exact('.push_back(&zombie);','.emplace_back(zombie);','retain value not original borrowed pointer',3)
     r.exact('aAliveZombieFilter','TemporalPrivateZombies()','full actual private alive observation',2)
@@ -87,10 +91,18 @@ def transform(source):
     r.exact('[=] -> ACoroutine','[=]() -> ACoroutine','explicit empty lambda parameter list for C++20')
     # Preserve the author's exact selected cell and the original limited timer
     # correction after the actual native plant ACK/next-frame observation.
+    r.exact('co_await [=] { return CheckPlant(NuclearGrid, ADOOM_SHROOM); };',
+            'co_await [=] { return AvZNext::OriginalObservedAshPlacementReady(ADOOM_SHROOM, NuclearGrid); };',
+            'ordinary Doom confirmation uses fresh verified identity if attacking Squash overlaps')
+    r.exact('co_await [this] { return CheckPlant(_iceGrid, AICE_SHROOM); };',
+            'co_await [this] { return AvZNext::OriginalObservedAshPlacementReady(AICE_SHROOM, _iceGrid); };',
+            'ordinary Ice confirmation uses fresh verified identity if attacking Squash overlaps')
     r.exact('ASetPlantActiveTime(ADOOM_SHROOM, 100);','AvZNext::CorrectOriginalObservedAshEffect(ADOOM_SHROOM, NuclearGrid, 100);','native acknowledged Doom identity, target-minus-ten bounded correction')
     r.exact('ASetPlantActiveTime(AICE_SHROOM, 100);','AvZNext::CorrectOriginalObservedAshEffect(AICE_SHROOM, _iceGrid, 100);','native acknowledged Ice identity, target-minus-ten bounded correction')
     rewrites['processor.h']=r
     r=Rewrite(raw['main.cpp'])
+    r.exact('static constexpr auto MessageStr =', '[[maybe_unused]] static constexpr auto MessageStr =',
+            'original modal text retained but unused in non-modal port')
     r.regex(r'(?m)^#if __has_include\("mod/mod.h"\)\n.*?^#endif\n',
             '#define HEADER_MOD_EXIST 0\n','explicitly do not load optional external mod; native private fog scope separate')
     r.regex(r'(?m)^#if __AVZ_VERSION__ < 241030\n.*?^#endif\n','// Explicit pinned original version branch.\n','fixed original source version, no identity spoof')
@@ -116,6 +128,7 @@ def transform(source):
     # Preserve the exact notice and original documentation alongside it.
     files['LICENSE']=raw['LICENSE'];files['README.md']=raw['README.md']
     files['temporal_port.h']=(Path(__file__).parent/'temporal_port.h').read_bytes()
+    if set(files)!=GENERATED_NAMES:raise ValueError("generated file group does not match fixed port schema")
     result={"original_commit":"11217f6d6be5396e361edb6ac92584f47ee06297","input_sha256":PINS,"generated_sha256":{f:sha(b) for f,b in files.items()},
       "edits":{f:r.edits for f,r in rewrites.items()},"original_unchanged":all(sha((source/f).read_bytes())==s for f,s in PINS.items()),
       "mode":"private native default/DEMO strategy migration; TEST rejected; no execution proven",
@@ -147,6 +160,8 @@ def make_reverse_ledger(source,generated):
     return ledger
 
 def restore_bytes(generated,ledger):
+    if set(generated)!=GENERATED_NAMES or set(ledger["generated_sha256"])!=GENERATED_NAMES:
+        raise ValueError("incomplete or unknown generated file group")
     if ledger["original_sha256"]!=PINS or set(ledger["files"])!=set(PINS):raise ValueError("unrecognized inverse scope")
     if {f:sha(b) for f,b in generated.items()}!=ledger["generated_sha256"]:raise ValueError("converted file group changed")
     restored={}
@@ -171,9 +186,13 @@ def main():
     if x.output is None or x.output.exists() or x.output.resolve().is_relative_to(x.source.resolve()):
         print(json.dumps({"status":"REJECT_NEEDS_DISTINCT_NEW_OUTPUT"}));return 3
     if x.restore_ledger is not None:
-        ledger=json.loads(x.restore_ledger.read_text())
-        generated={f:(x.source/f).read_bytes() for f in ledger["generated_sha256"] if f in ("avz_more.h","global.h","processor.h","util.h","main.cpp","libavz.h","temporal_port.h","LICENSE","README.md")}
-        restored=restore_bytes(generated,ledger);x.output.mkdir()
+        try:
+            ledger=json.loads(x.restore_ledger.read_text())
+            generated={f:(x.source/f).read_bytes() for f in sorted(GENERATED_NAMES)}
+            restored=restore_bytes(generated,ledger)
+        except (ValueError,OSError,KeyError,TypeError) as e:
+            print(json.dumps({"status":"REJECT_INVALID_PORT_OR_LEDGER","message":str(e)}));return 3
+        x.output.mkdir()
         for f,b in restored.items():
             with (x.output/f).open("xb") as out:out.write(b)
         print(json.dumps({"status":"RESTORED_EXACT_ORIGINAL_GROUP","sha256":{f:sha(b) for f,b in restored.items()}}));return 0

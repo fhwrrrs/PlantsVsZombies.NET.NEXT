@@ -382,7 +382,15 @@ namespace Lawn
             {
                 return;
             }
-            if (mBoard.mDrawCount == 0)
+            // Ordinary presentation waits for the first rendered board frame.
+            // An explicitly claimed background session has no presentation
+            // requirement; run the same native preload and chooser animation
+            // without fabricating a draw count or touching the FPS statistics.
+            if (mBoard.mDrawCount == 0
+#if PVZ_MACHINE_CONTROL
+                && MachineControl.GameBridge.Instance?.BackgroundClaimed != true
+#endif
+                )
             {
                 return;
             }

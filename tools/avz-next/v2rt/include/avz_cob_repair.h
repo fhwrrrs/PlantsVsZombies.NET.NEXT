@@ -97,6 +97,7 @@ inline bool explicitRejected(std::string_view result){
 }
 inline void startRepair(AGrid cell,std::optional<RepairShot> shot){
     r().requireFrame();
+    if(r().runningScope&&r().runningScope->stopped)throw std::logic_error("repair requires a live callback scope");
     if(!r().current->seedCostAvailable||!r().current->cobCooldownAvailable)
         throw std::logic_error("cannon repair requires --cobs --cob-cooldown --cob-repair");
     if(cell.row<1||cell.row>r().current->main.Rows()||cell.col<1||cell.col>8)

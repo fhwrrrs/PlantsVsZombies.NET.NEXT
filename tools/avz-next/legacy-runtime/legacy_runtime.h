@@ -154,10 +154,14 @@ inline void SetZombies(const std::vector<int>& types){
     ASetZombies(types,ASetZombieMode::AVERAGE);
 #endif
 }
-#ifdef PVZNEXT_LEGACY_EXACT_ROSTER_PORT
+#if defined(PVZNEXT_LEGACY_EXACT_ROSTER_PORT)||defined(PVZNEXT_LEGACY_LIVE_EXACT_ROSTER_PORT)
 inline void SetWaveZombies(int wave,const std::vector<int>& types){
     Port::registration();
+#ifdef PVZNEXT_LEGACY_LIVE_EXACT_ROSTER_PORT
+    AvZNext::DeclareLiveExactWave(wave,types);
+#else
     AvZNext::DeclarePrivateExactWave(wave,types);
+#endif
 }
 #endif
 inline void SetWavelength(const std::vector<ATime>& times){
@@ -190,13 +194,23 @@ class PaoOperator{
     std::shared_ptr<ACobManager> manager_=std::make_shared<ACobManager>();
 public:
     PaoOperator()=default;
+private:
+    static void fireOrdinary(ACobManager& manager,int row,float col){
+        if(manager.Fire(row,col)>=0)return;
+        if(auto info=manager.TrackLegacyTimeRefusal()){
+            ++Port::cannonRefusals;
+            std::fprintf(stderr,"NEXT legacy pao refused: target row %d, nearest R%dC%d needs %dcs; no request sent\n",
+                row,info->cell.row,info->cell.col,info->remaining);
+        }else{Port::recordCobResult(-1,"pao");}
+    }
+public:
     PaoOperator(const PaoOperator&)=delete;
     PaoOperator& operator=(const PaoOperator&)=delete;
     // Callback captures retain the specific manager instance without borrowing this.
     void resetPaoList(const std::vector<Grid>& cells){Port::dispatch([manager=manager_,cells]{manager->SetList(cells);});}
     void autoGetPaoList(){Port::dispatch([manager=manager_]{manager->AutoGetList();});}
-    void pao(int r,double c){float x=Port::target(c);Port::dispatch([manager=manager_,r,x]{Port::recordCobResult(manager->Fire(r,x),"pao");});}
-    void pao(const std::vector<Position>& cells){Port::dispatch([manager=manager_,cells]{Port::recordCobResult(manager->Fire(cells),"pao");});}
+    void pao(int r,double c){float x=Port::target(c);Port::dispatch([manager=manager_,r,x]{fireOrdinary(*manager,r,x);});}
+    void pao(const std::vector<Position>& cells){Port::dispatch([manager=manager_,cells]{for(auto cell:cells)fireOrdinary(*manager,cell.row,cell.col);});}
     void recoverPao(int r,double c){float x=Port::target(c);Port::dispatch([manager=manager_,r,x]{Port::recordCobResult(manager->RecoverFire(r,x),"recoverPao");});}
     void recoverPao(const std::vector<Position>& cells){Port::dispatch([manager=manager_,cells]{Port::recordCobResult(manager->RecoverFire(cells),"recoverPao");});}
     void roofPao(int r,double c){float x=Port::target(c);Port::dispatch([manager=manager_,r,x]{Port::recordCobResult(manager->RoofFire(r,x),"roofPao");});}

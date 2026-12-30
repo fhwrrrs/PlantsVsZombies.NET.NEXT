@@ -1,7 +1,8 @@
 import os
+if not __debug__:raise SystemExit("QA assertions disabled: run Python without -O/-OO")
 from pathlib import Path
 import hashlib,json,subprocess,tempfile
-from convert_legacy import transform,digest,PINS
+from convert_legacy import transform,digest,PINS,verified_sample_group
 D=Path(__file__).resolve().parent
 # Explicit sentinel immediately after version guard, the previous cross-line
 # regex would delete it. No third party code is executed or copied into this test.
@@ -13,9 +14,26 @@ bad=sample.replace(b'220630',b'220631')
 try:transform(bad,"220630")
 except ValueError:pass
 else:raise AssertionError("wrong source guard accepted")
+# Fixed inventory independent of the count of matched files; no third-party fixtures.
+from unittest.mock import patch
+with tempfile.TemporaryDirectory() as wd:
+ group=Path(wd);samples=[str(i).encode() for i in range(6)]
+ with patch('convert_legacy.PINS',{digest(b):None for b in samples}):
+  def rejected():
+   try:verified_sample_group(group)
+   except ValueError:return
+   raise AssertionError('incomplete or duplicate fixture group accepted')
+  rejected()
+  flags=[]
+  for i,data in enumerate(samples):
+   parent=group/str(i);parent.mkdir();name=parent/'fixture.cpp';name.write_bytes(data);flags.append(name)
+   if i<5:rejected()
+  assert len(verified_sample_group(group))==6
+  flags[-1].write_bytes(samples[0]);rejected()
+  flags[-1].write_bytes(b'unknown marker');rejected()
 rows=[]
-for src in sorted(Path(os.environ.get('PVZ_LEGACY_SAMPLE_ROOT',str(D.parent/'official-src/script'))).glob('*/*.cpp')):
- raw=src.read_bytes();sha=digest(raw);v,_=PINS[sha]
+for src,raw in verified_sample_group(Path(os.environ.get('PVZ_LEGACY_SAMPLE_ROOT',str(D.parent/'official-src/script')))):
+ sha=digest(raw);v,_=PINS[sha]
  out,_=transform(raw,v)
  assert f'#define PVZNEXT_LEGACY_PRESERVE_FLAG_BUNGEES {int(v!="220630")}'.encode() in out
  def plain(data):

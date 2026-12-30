@@ -130,7 +130,7 @@ def run(game,driver,dotnet,output,mode="normal",viewer_game=None,viewer_driver=N
                         alive.clear();thread.join(4);assert not errors and len(beats)>=3,(errors,beats)
                         resume=c.ask('avz-debug-resume',e,tick);assert resume['ok'] and not resume['frozen'],resume
                         assert all(resume[key] for key in ('sameBoard','sameEffect','sameBytes','sameRng')) and resume['sha256']==freeze['sha256']
-                        assert c.ask('sync','advance',e,tick).get('ok')
+                        assert c.ask('sync','advance',e,tick,1000).get('ok')
                         c.ask('sync','end')
                         freeze=dict(before=freeze,beats=len(beats),resume=resume,blockedInput=True)
             assert not root.exists()

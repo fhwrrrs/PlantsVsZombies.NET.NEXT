@@ -30,7 +30,7 @@ namespace Lawn {
    public int GetDialogCount()=>dialogs;
  }
 }
-namespace Lawn.MachineControl {internal static class DeckControl {internal static object Request(LawnApp app,string command)=>new {ok=true,command};} internal static class Protocol {internal static object Error(string e)=>new {ok=false,error=e};}}
+namespace Lawn.MachineControl {internal static class DeckControl {internal static object Request(LawnApp app,string command,bool boundPick=false)=>new {ok=true,command,boundPick};} internal static class Protocol {internal static object Error(string e)=>new {ok=false,error=e};}}
 class Program {
  static void A(bool b){if(!b)throw new Exception("assertion failed");}
  static JsonElement J(object x)=>JsonSerializer.SerializeToElement(x);
@@ -42,6 +42,8 @@ class Program {
    A(s[1]=='?'&&s[10]=='?'&&s[13]=='?'&&s[19]=='?'&&s[24]=='?');
    long t=r.GetProperty("ticket").GetInt64();
    A(J(api.Request(a,"deckroster action "+t+" deckpick 4")).GetProperty("command").GetString()=="deckpick 4");
+   A(J(api.Request(a,"deckroster action "+t+" deckpick 4")).GetProperty("boundPick").GetBoolean());
+   A(!J(api.Request(a,"deckroster action "+t+" deckstate")).GetProperty("boundPick").GetBoolean());
    var seedBank=a.mBoard.mSeedBank;a.mBoard.mSeedBank=null;
    A(!J(api.Request(a,"deckroster action "+t+" deckstate")).GetProperty("ok").GetBoolean());a.mBoard.mSeedBank=seedBank;
    A(!J(api.Request(a,"deckroster action "+(t+1)+" deckpick 4")).GetProperty("ok").GetBoolean());

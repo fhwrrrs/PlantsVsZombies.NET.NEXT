@@ -117,18 +117,21 @@ def lex(source):
         i = end
     return tokens
 
-def directives(source):
-    """Physical preprocessor lines, including line continuations."""
-    ranges = []
-    p, continuing = 0, False
-    for line in source.splitlines(keepends=True):
-        if continuing or line.lstrip(" \t").startswith("#"):
-            ranges.append((p, p + len(line)))
-            continuing = line.rstrip("\r\n").endswith("\\")
-        else:
-            continuing = False
-        p += len(line)
-    return ranges
+def directives(source, all_tokens=None):
+    """C++ preprocessing replaces comments with whitespace before recognizing #."""
+    masked = list(source)
+    if masked and masked[0] == "\ufeff":
+        masked[0] = " "
+    for t in lex(source) if all_tokens is None else all_tokens:
+        if t.kind == "comment":
+            for i in range(t.start, t.end):
+                if masked[i] not in "\r\n":
+                    masked[i] = " "
+    # Keep physical byte/character offsets; do not use splitlines(), which
+    # would treat form feed and vertical tab as additional source lines.
+    text = "".join(masked)
+    return [(m.start(), m.end()) for m in re.finditer(
+        r"(?:^|(?<=[\r\n]))[ \t\f\v]*(?:#|%:)[^\r\n]*", text)]
 
 def match_at(tokens, offset, pattern):
     bind = {}
@@ -247,7 +250,8 @@ def convert(source, adaptations=False, private_compat=False, unused_replay_conte
     audit_copy_retained=bool(legacy_file_effects and compile_audit_only is True and legacy_context_verified and [e["direction"] for e in legacy_file_effects if e["kind"]=="exact-copy-form"]==["capture","restore"])
     all_tokens = lex(source)
     tokens = [t for t in all_tokens if t.kind != "comment"]
-    unsafe = directives(source)
+    unsafe = directives(source, all_tokens)
+    token_at = {t.start: i for i, t in enumerate(tokens)}
     edits = []
     findings = []
     def loc(pos):
@@ -258,6 +262,10 @@ def convert(source, adaptations=False, private_compat=False, unused_replay_conte
     def replace(a,b,replacement,rule,why,needs_adapt=False,allow_comments=False):
         if needs_adapt and not adaptations:
             note(a, rule, why+"; rerun with explicit --adapt-observations after reviewing semantics","review-required")
+            return
+        i = token_at.get(a)
+        if i is not None and i > 0 and tokens[i].value.startswith("A") and tokens[i-1].value in (".", "->", "::"):
+            note(a, rule, "qualified/member expression is not proven to be the unqualified AvZ API")
             return
         if any(a<j and b>i for i,j in unsafe) or (not allow_comments and any(t.kind=="comment" and a<t.end and b>t.start for t in all_tokens)):
             note(a,rule,"mapping crosses a comment or macro; manual review required")
@@ -462,7 +470,12 @@ def convert(source, adaptations=False, private_compat=False, unused_replay_conte
                  True,within_exit)
     rule("10.0 / AGetPvzBase ( ) -> TickMs ( )","requested-host-pace",
          lambda _:"AvZNext::RequestedHostPace()",
-         "configured host pacing multiplier, not native update milliseconds or measured FPS",True)
+         "configured host pacing multiplier, not native update milliseconds or measured FPS",True,
+         # Only rewrite a syntactically independent quotient. E.g.
+         # x / 10.0 / TickMs() associates left; replacing the tail changes it.
+         lambda i,end,b: i == 0 or tokens[i-1].value in {
+             "return", "co_return", "(", "[", "{", ",", "=", "?", ":", ";", "==", "!=", "&&", "||"
+         })
 
     # Preserve the old int index type and integer promotions explicitly.
     # The C++ helper only accepts an integral container size, not a custom
@@ -629,6 +642,7 @@ def convert(source, adaptations=False, private_compat=False, unused_replay_conte
         out=out[:e["start"]]+e["replacement"]+out[e["end"]:]
     remaining=[t for t in tokens if not any(e["start"]<=t.start<e["end"] for e in edits)]
     prohibited={
+        "AOnBeforeExit":"original injected process-exit hook has no equivalent in the ordinary worker; no callback emitted",
         "MRef":"unmapped typed private reference; identify public semantics or refuse access",
         "MPtr":"unmapped private pointer chain",
         "AMRef":"arbitrary original-process address access",
@@ -644,12 +658,45 @@ def convert(source, adaptations=False, private_compat=False, unused_replay_conte
         "ReleaseMouse":"original low-level input manipulation; use ordinary host action",
     }
     review={
+        "AOnAfterInject":"requires explicit --worker-start-hooks; worker startup is not original process injection",
+        "ASetWavelength":"only the separately negotiated private native wavelength profile is supported; not an ordinary timing control",
         "ASetZombies":"native random roster is not the original forced spawn list; use only explicitly allowed natural migration",
         "ASetPlantActiveTime":"validate actual native effect timing; do not write timers",
         "AAssumeWavelength":"validate actual natural committed wave; no time writes",
         "AEnterGame":"require explicitly launched native mode; runtime automatic restart not equivalent",
         "Trig":"natural observed wave timing must match explicit strategy assumptions",
     }
+    # DSL names P/PP/D/DD are too short to classify without an explicit
+    # shorthand header. Keep the original calls and ask for game-level timing
+    # review; the original nominal horizon is not a guaranteed actual impact.
+    def is_dsl_include(a,b):
+        values=[t.value for t in all_tokens if a<=t.start<b and t.kind!="comment"]
+        if values and values[0]=="\ufeff":values=values[1:]
+        if values[:2]==["%",":"]:values=["#"]+values[2:]
+        return values in (["#","include",'"dsl/shorthand.h"'],
+                          ["#","include","<","dsl","/","shorthand",".","h",">"])
+    dsl_header=any(is_dsl_include(a,b) for a,b in unsafe)
+    def unqualified(i,namespaces=()):
+        # Don't classify unrelated object members or unknown namespaces.
+        # A leading global :: is allowed; known legacy namespace is exact.
+        if not i:return True
+        prev=remaining[i-1].value
+        if prev in {".","->"}:return False
+        if prev!="::":return True
+        if i==1:return True
+        owner=remaining[i-2].value
+        if owner in namespaces:
+            if i<3:return True
+            before=remaining[i-3].value
+            if before!="::":return before not in {".","->"}
+            return i==3 or remaining[i-4].value in {";","{","}","(","[",",","=","return"}
+        return owner in {";","{","}","(","[",",","=","return"}
+    def direct_cannon_type_declaration(i):
+        j=i+1
+        if j<len(remaining) and remaining[j].value in {"*","&","&&"}:j+=1
+        return j<len(remaining) and IDENT.fullmatch(remaining[j].value) is not None
+    legacy_namespace=any(match_at(remaining,i,"using namespace AvZ ;") or match_at(remaining,i,"using AvZ :: PaoOperator ;")
+                         for i in range(len(remaining)))
     for i,t in enumerate(remaining):
         if t.kind != "code":continue
         v=t.value
@@ -675,8 +722,41 @@ def convert(source, adaptations=False, private_compat=False, unused_replay_conte
             else:note(t.start,"unsaved-return","original automatic unsaved exit is not a player-confirmed ordinary return")
         elif v=="std" and match_at(remaining,i,"std :: filesystem :: copy"):
             note(t.start,"legacy-save-copy","external save rollback path; migrate to a disposable native save workflow explicitly")
-        elif v=="AAsm" and match_at(remaining,i,"AAsm :: Fire"):
+        elif v=="AAsm" and unqualified(i) and any(match_at(remaining,i,"AAsm :: "+name) for name in ("Fire","RoofFire")):
             note(t.start,"raw-cannon","raw original index and coordinate must map to a unique visible ordinary cannon")
+        elif v=="pao_operator" and unqualified(i,("AvZ",)) and any(match_at(remaining,i,"pao_operator . "+name+" (")
+                for name in ("resetPaoList","autoGetPaoList","pao","recoverPao","roofPao","fixLatestPao")):
+            note(t.start,"legacy-cannon-runtime","AvZ1 cannon operator is not the AvZ2 SDK; use a separately reviewed legacy plan/runtime port, preserving registration order and verifying native acknowledgements")
+        elif v=="PaoOperator" and unqualified(i,("AvZ",)) and direct_cannon_type_declaration(i) and (
+                legacy_namespace or (i>=2 and [q.value for q in remaining[i-2:i]]==["AvZ","::"])):
+            note(t.start,"legacy-cannon-runtime","known AvZ1 cannon manager type requires the separate reviewed legacy port; v2rt does not provide it")
+        elif v=="AvZNext" and unqualified(i) and match_at(remaining,i,"AvZNext :: ScheduleRawFire ("):
+            note(t.start,"native-cannon-schedule","requires --cobs and current observed source grid (not fixed plant identity), exact observed wave/tick proof and terminal native ACK; scheduling is not a firing receipt","review-required")
+        elif dsl_header and v in {"P","PP","D","DD"} and i+1<len(remaining) and remaining[i+1].value=="(" and (
+                i==0 or remaining[i-1].value not in {".","->","::"}):
+            note(t.start,"native-dsl-cannon-timing","DSL shorthand schedules the stock NEXT nominal impact horizon; verify actual scene, legal source/terminal ACK, wave anchor and collision effects",
+                 "review-required")
+        elif v=="AGetCobRecoverTime" and unqualified(i) and i+1<len(remaining) and remaining[i+1].value=="(":
+            note(t.start,"native-cannon-recovery-profile","requires current observed cannon with --cobs; exact cooldown needs --cob-cooldown; unknown is -1, absent INT_MIN, not ready",
+                 "review-required")
+        elif v in {"aCobManager","ACobManager"} and unqualified(i):
+            sep="." if v=="aCobManager" else "::"
+            methods=("Fire","RawFire","RecoverFire","RoofFire","RawRoofFire","RecoverRoofFire",
+                     "GetUsableList","GetUsablePtr","GetRecoverList","GetRecoverPtr","GetRoofFlyTime",
+                     "GetRoofUsablePtr","GetRoofRecoverPtr","GetRoofUsableList","GetRoofRecoverList","Plant","FixLatest")
+            method=next((name for name in methods if match_at(remaining,i,f"{v} {sep} {name} (")),None)
+            if method:
+                if method=="GetRoofFlyTime":
+                    message="returns stock NEXT nominal empty-target horizon, not original per-column actual impact timing"
+                elif method in {"Plant","FixLatest"}:
+                    message="requires explicit native cannon repair profile and ordinary legal operations; inspect repair status and terminal native ACK"
+                else:
+                    message="requires --cobs; fire result is local selection, not terminal native ACK; verify cooldown, roof timing and native impacts explicitly"
+                note(t.start,"native-cannon-contract",message,"review-required")
+            elif v=="ACobManager" and direct_cannon_type_declaration(i):
+                # Review at declaration rather than guessing the type of same-named
+                # members or shadowed locals at later call sites.
+                note(t.start,"native-cannon-contract","explicit cannon manager instance needs matching native observation, cooldown, timing and ACK profiles; verify actual later calls","review-required")
         elif v=="ACard" and i+1<len(remaining) and remaining[i+1].value=="(":
             closing=paired(remaining,i+1,"(",")")
             prev=remaining[i-1].value if i else ""
@@ -757,7 +837,7 @@ def main(argv=None):
              **({"reisen_default_demo_only":True} if a.reisen_default_demo_only else {}),"original_lawn_hud_context_verified":bool(hud_context),
              "exclude_unused_replay_debug":a.exclude_unused_replay_debug,"unused_replay_debug_context_verified":bool(context),
              "source_unchanged":True,"status":"requires-review" if unresolved else "mapped",
-             "does_not_assert_runtime_compatibility":True,"compile_audit_only":a.compile_audit_only,
+             "does_not_assert_runtime_compatibility":True,"compiler_checked":False,"api_classification_exhaustive":False,"compile_audit_only":a.compile_audit_only,
              "legacy_save_group_verified":bool(legacy_context),"legacy_file_output_forbidden":legacy_forbidden,
              "legacy_file_migration_status":"blocked" if legacy_forbidden else "no-detected-legacy-file-effects",
              "files":[dict(path=str(path),**r) for path,(_,r) in outputs.items()]}

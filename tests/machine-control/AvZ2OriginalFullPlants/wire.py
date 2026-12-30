@@ -38,5 +38,7 @@ for std in ('c++20','c++23'):
    q=subprocess.run([str(exe)],env=env,input=wire,capture_output=True,text=True,timeout=10)
    result[std][label]=dict(code=q.returncode,stdout=q.stdout,stderr=q.stderr)
    assert (q.returncode==0)==success and ('DONE' in q.stdout)==success and 'OP ' not in q.stdout,(label,q.stdout,q.stderr)
+   if label=="explicit":
+    assert "PRIVATE_CURRENT plant[id=33,row=6,col=1]" in q.stderr and "PUBLIC_CURRENT plant[id=11,row=3,col=1]" in q.stderr and "DETACHED <unbound plant observation>" in q.stderr, q.stderr
  print(std,'3 positive 19 negative',flush=True)
 Path(sys.argv[1]).write_text(json.dumps(result,indent=2))

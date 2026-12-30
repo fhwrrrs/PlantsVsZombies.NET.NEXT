@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.Xna.Framework;
 using Sexy;
 using System.IO;
@@ -42,6 +42,14 @@ namespace LAWN
             game.mStorageOverrideFromCommandLine = cliStorage != null;
             try
             {
+#if PVZ_MACHINE_CONTROL
+                if((string)args[(int)CommandLineArgumentType.MachineControl]=="stdio-v2-background-legacy-roster")
+                {
+                    if(!Console.IsInputRedirected||!Console.IsOutputRedirected||cliStorage==null||!Path.IsPathFullyQualified(cliStorage)||
+                        Directory.Exists(cliStorage)||File.Exists(cliStorage))
+                        throw new ArgumentException("Legacy exact roster needs a local parent and a NEW absolute dedicated save root.");
+                }
+#endif
                 game.mResolvedStoragePath = Lawn.DesktopStoragePath.Prepare(cliStorage ?? config.mStoragePath, workingDirectory);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -51,7 +59,8 @@ namespace LAWN
             }
 #if PVZ_MACHINE_CONTROL
             if (args[(int)CommandLineArgumentType.MachineControl] is string ctl &&
-                !(ctl == "stdio-v2" ? Lawn.MachineControl.GameBridge.StartV2() : Lawn.MachineControl.GameBridge.Start()))
+                !(ctl switch {"stdio-v2-background-legacy-roster"=>Lawn.MachineControl.GameBridge.StartLegacyExactRosterBackgroundV2(), "stdio-v2-background"=>Lawn.MachineControl.GameBridge.StartBackgroundV2(),
+                    "stdio-v2"=>Lawn.MachineControl.GameBridge.StartV2(),_=>Lawn.MachineControl.GameBridge.Start()}))
             {
                 Console.Error.WriteLine("Machine control needs redirected stdin and stdout from a local parent process.");
                 return 2;
@@ -72,7 +81,7 @@ namespace LAWN
                 switch (arg[0])
                 {
 #if PVZ_MACHINE_CONTROL
-                case "-machine-control" when arg[1] is "stdio-v1" or "stdio-v2":
+                case "-machine-control" when arg[1] is "stdio-v1" or "stdio-v2" or "stdio-v2-background" or "stdio-v2-background-legacy-roster":
                     args[(int)CommandLineArgumentType.MachineControl] = arg[1];
                     break;
 #endif
@@ -94,8 +103,9 @@ namespace LAWN
             {
                 Console.WriteLine($"Usage: {AppDomain.CurrentDomain.FriendlyName} [-storage=<path>] [-ironpyport=<port>]");
 #if PVZ_MACHINE_CONTROL
-                Console.WriteLine("  -machine-control=stdio-v1|stdio-v2: Enable bounded game inputs on inherited stdin/stdout only.");
+                Console.WriteLine("  -machine-control=stdio-v1|stdio-v2|stdio-v2-background: Enable bounded game inputs on inherited stdin/stdout only. Background mode requires explicit parent claim.");
 #endif
+                Console.WriteLine("  -machine-control=stdio-v2-background-legacy-roster: Explicit legacy AvZ exact spawn table compatibility; requires a new absolute -storage and local parent.");
                 Console.WriteLine("  -storage: Save root (relative to the launch directory). Overrides JSON for this run; default is the program directory.");
                 Console.WriteLine("  -ironpyport: Port to use for the IronPython interactive console. Defaults to 8080.");
                 Environment.Exit(0);

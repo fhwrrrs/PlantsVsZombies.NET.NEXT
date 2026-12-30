@@ -353,7 +353,7 @@ class FogCobless : Sexy.Main {
         }
     }
     protected override void Update(GameTime t){
-        base.Update(t);var a=GlobalStaticVars.gLawnApp;if(a==null||written)return;
+        base.Update(t);if(ExactServiceOnly)return;var a=GlobalStaticVars.gLawnApp;if(a==null||written)return;
         if(watch.Elapsed.TotalMinutes>(fullRound||originalAuthor?35:5)){Report("TIMEOUT",new {phase=make?"create":"play"});Exit();return;}
         if(opened&&originalPreflight){
             if(originalAuthor&&playEntryReported){
@@ -389,6 +389,11 @@ class FogCobless : Sexy.Main {
             if(!make)throw new Exception("isolated user not restored");
             if(!named)foreach(char c in "FogTest")a.mWidgetManager.KeyChar(new SexyChar(c));named=true;Click(a,389,380);
         }else if(a.mGameScene==GameScenes.Menu&&a.GetDialogCount()==0&&a.mPlayerInfo!=null){
+            if(originalAuthor){
+                // Isolated disposable test profile only, never the desktop mixer.
+                a.SetMusicVolume(.01);a.SetSfxVolume(.01);
+                Report("AUTHOR_VOLUME",new{music=a.GetMusicVolume(),effects=a.GetSfxVolume()});
+            }
             if(make){a.mPlayerInfo.mFinishedAdventure=1;a.mPlayerInfo.mHasUnlockedSurvivalMode=true;a.mPlayerInfo.mPurchases[1]=1;a.mPlayerInfo.mPurchases[2]=1;a.mPlayerInfo.mPurchases[4]=1;a.mPlayerInfo.mPurchases[8]=1;a.mPlayerInfo.mPurchases[21]=4;a.mPlayerInfo.mPurchases[29]=1;a.WriteCurrentUserConfig();}
             a.KillGameSelector();opened=true;a.PreNewGame(GameMode.SurvivalEndlessStage4,!make);
             if(originalPreflight)PrepareOriginalPreflight(a,a.mBoard);

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Sexy;
@@ -8083,10 +8083,20 @@ namespace Lawn
             return null;
         }
 
+#if PVZ_MACHINE_CONTROL
+        internal bool MachineShovelPassthrough;
+#endif
         public HitResult ToolHitTest(int x, int y, bool posScaled)
         {
             HitResult result;
             MouseHitTest(x, y, out result, posScaled);
+#if PVZ_MACHINE_CONTROL
+            if(MachineShovelPassthrough && mCursorObject.mCursorType == CursorType.Shovel &&
+               result.mObjectType == GameObjectType.Coin && result.mObject is Coin drop &&
+               Lawn.MachineControl.CobControl.PassiveDropAt(this,drop,
+                 posScaled ? (int)(x*Constants.S) : x, posScaled ? (int)(y*Constants.S) : y))
+                MouseHitTestPlant(x,y,out result,posScaled);
+#endif
             if (result.mObjectType == GameObjectType.Plant)
             {
                 Plant plant = (Plant)result.mObject;

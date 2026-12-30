@@ -24,6 +24,21 @@ inline int AGetCobRecoverTime(int index){
     if(index<0||static_cast<std::size_t>(index)>=rt.current->ScriptPlants().size())return INT_MIN;
     return AGetCobRecoverTime(&rt.current->ScriptPlants()[static_cast<std::size_t>(index)]);
 }
+namespace AvZNext::Detail {
+inline int CobAimColumn(float col){
+    if(!std::isfinite(col)||col<.5f||col>9.5f)throw std::invalid_argument("invalid cannon target column");
+    // Preserve original observable map cell-to-logical-pixel truncation
+    // using the existing hundredth-column wire. More than two input
+    // decimals can be meaningful (e.g. 8.8625); don't round col first.
+    const int pixel=static_cast<int>(static_cast<double>(col)*80.0+.001);
+    const int close=static_cast<int>(std::round(col*100.0));
+    for(int d: {0,-1,1,-2,2}){
+        const int wire=close+d;
+        if(wire>=50&&wire<=950&&static_cast<int>(std::round(.8*wire))==pixel)return wire;
+    }
+    throw std::invalid_argument("cannon target pixel unavailable");
+}
+}
 class ACobManager {
 public:
     enum SequentialMode{TIME,SPACE,PRIORITY};
@@ -53,19 +68,7 @@ private:
     static auto& r(){return AvZNext::Detail::r();}
     static void observed(){r().requireFrame();if(!r().current->cobReadyAvailable)throw std::logic_error("cob observations require --cobs");}
     static void check(AGrid g){if(g.row<1||g.row>6||g.col<1||g.col>8)throw std::invalid_argument("invalid two-cell cannon source");}
-    static int aim(float col){
-        if(!std::isfinite(col)||col<.5f||col>9.5f)throw std::invalid_argument("invalid cannon target column");
-        // Preserve original observable map cell-to-logical-pixel truncation
-        // using the existing hundredth-column wire. More than two input
-        // decimals can be meaningful (e.g. 8.8625); don't round col first.
-        const int pixel=static_cast<int>(static_cast<double>(col)*80.0+.001);
-        const int close=static_cast<int>(std::round(col*100.0));
-        for(int d: {0,-1,1,-2,2}){
-            const int wire=close+d;
-            if(wire>=50&&wire<=950&&static_cast<int>(std::round(.8*wire))==pixel)return wire;
-        }
-        throw std::invalid_argument("cannon target pixel unavailable");
-    }
+    static int aim(float col){return AvZNext::Detail::CobAimColumn(col);}
     static APlant* ptr(AGrid g){return AvZNext::Detail::PublicPlantPtr(g.row,g.col,ACOB_CANNON);}
     static bool usable(AGrid g){auto* p=ptr(g);return p&&p->ObservedCobReady()==true&&!r().cobReserved(g);}
     void sync(){
@@ -216,6 +219,24 @@ public:
     void Skip(int n){if(mode_==PRIORITY||auto_||list_.empty())throw std::logic_error("cyclic cannon list required");long long k=(static_cast<long long>(next_)+n)%static_cast<long long>(list_.size());if(k<0)k+=list_.size();next_=static_cast<std::size_t>(k);}
     void MoveToListTop(int row,int col){MoveToListTop({{row,col}});} void MoveToListTop(const std::vector<AGrid>& v){move(v,true);}
     void MoveToListBottom(int row,int col){MoveToListBottom({{row,col}});} void MoveToListBottom(const std::vector<AGrid>& v){move(v,false);}
+    // AvZ1 TIME pao only: after a known refusal, retain the first earliest
+    // unlocked source in cyclic order. No fire, reservation, wait or hidden state.
+    struct LegacyRefusal { AGrid cell; int remaining; };
+    std::optional<LegacyRefusal> TrackLegacyTimeRefusal(){
+        if(mode_!=TIME)return std::nullopt;
+        auto order=candidates();
+        for(auto i:order){
+            auto g=list_[i];auto* p=ptr(g);
+            if(!r().cobReserved(g)&&(!p||!p->ObservedCobReady().has_value()))return std::nullopt;
+        }
+        auto best=chooseCooling(order);
+        if(!best)return std::nullopt;
+        auto cell=list_[*best];auto* plant=ptr(cell);
+        auto cd=plant->ObservedCobCooldown();
+        if(!cd||*cd<=0)return std::nullopt;
+        next_=*best;
+        return LegacyRefusal{cell,*cd};
+    }
     int Fire(int row,float col){return issue(row,col,false);}
     std::vector<int> Fire(const std::vector<APosition>& v){std::vector<int> out;for(auto p:v)out.push_back(Fire(p.row,p.col));return out;}
     int RecoverFire(int row,float col){return issue(row,col,true);}
@@ -261,6 +282,6 @@ inline long long ScheduleRawFire(const ATime& t,int sr,int sc,int tr,float tc){
     if(!std::isfinite(tc)||tc<.5f||tc>9.5f)throw std::invalid_argument("invalid cannon target");
     Detail::r().requireFrame();auto* p=AvZNext::Detail::PublicPlantPtr(sr,sc,ACOB_CANNON);
     if(!p||!p->ObservedCobReady().has_value())throw std::logic_error("future action requires an observed visible cannon source");
-    return Detail::r().emitCob({sr,sc},tr,static_cast<int>(std::round(tc*100.0)),false,t);
+    return Detail::r().emitCob({sr,sc},tr,Detail::CobAimColumn(tc),false,t);
 }
 }

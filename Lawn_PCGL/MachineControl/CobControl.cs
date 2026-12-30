@@ -18,6 +18,19 @@ internal static class CobControl
         }).ToArray();
     }
 
+    // Input transparency is not collection eligibility: never collect gifts here.
+    internal static bool PassiveDropAt(Board b,Coin hit,int x,int y)
+    {
+        bool Passive(Coin c) => c!=null && !c.mDead && !c.mIsBeingCollected &&
+            (AutoCollect.Eligible(c,AutoCollect.DefaultMask) ||
+             c.mType is CoinType.PresentPlant or CoinType.Chocolate);
+        if(!Passive(hit))return false;
+        // A normal pickup may be drawn above another, interactive reward.
+        // Respect any such reward at the same actual native hit point.
+        foreach(var c in b.mCoins)
+            if(!Passive(c) && c.MouseHitTest(x,y,out _))return false;
+        return true;
+    }
     private static bool IsVisibleCob(Plant p) => p != null && p.mSeedType == SeedType.Cobcannon && !p.mDead && p.mVisible;
     private static bool Active(LawnApp app) =>
         app.mGameScene == GameScenes.Playing &&
@@ -86,23 +99,41 @@ internal static class CobControl
 
         int col=sourceCol-1, row=sourceRow-1;
         var (sx,sy)=(0,0);
-        bool found=false, close=false;
+        bool found=false, close=false, coinPoint=false; int cx=0,cy=0,probe=0;
+        string[] hits=ExactPerf.Enabled?new string[6]:null;
         // Pick a true engine hit on this exact two-cell plant. A pumpkin,
         // a coin, another widget or another cob can occlude a nominal center.
         foreach (var offset in new[]{(40,40),(120,40),(25,20),(55,20),(105,20),(135,20)})
         {
             int x=(int)((b.GridToPixelX(col,row)+offset.Item1)*Constants.S);
             int y=(int)((b.GridToPixelY(col,row)+offset.Item2)*Constants.S);
-            if (!Hit(x,y,out var hit) || hit.mObjectType != GameObjectType.Plant ||
-                !ReferenceEquals(hit.mObject,cob)) continue;
+            bool onBoard=Hit(x,y,out var hit);
+            if(hits!=null)hits[probe++]=!onBoard?"widget":hit.mObjectType.ToString();
+            if(!onBoard)continue;
+            bool exact=hit.mObjectType==GameObjectType.Plant&&ReferenceEquals(hit.mObject,cob);
+            // Only ordinary combat drops can be transparent for a machine-selected source.
+            // Keep other widgets, special pickups, other underlying plants and local input exclusive.
+            bool pickup=!exact&&hit.mObjectType==GameObjectType.Coin&&hit.mObject is Coin coin&&
+                PassiveDropAt(b,coin,x,y)&&
+                b.MouseHitTestPlant(x,y,out var under,false)&&under.mObjectType==GameObjectType.Plant&&
+                ReferenceEquals(under.mObject,cob);
+            if(!exact&&!pickup)continue;
             long dx=(long)dest.X-x,dy=(long)dest.Y-y;
             // Original UI refuses the second click for 30 updates if its
             // distance is <50 widget pixels. No counter change or wait bypass.
             if (dx*dx+dy*dy<2500) {close=true;continue;}
+            if(pickup){if(!coinPoint){cx=x;cy=y;coinPoint=true;}continue;}
             (sx,sy)=(x,y);found=true;break;
         }
-        if (!found) return close?"cob-target-too-close":"cob-source-occluded";
-        Click(sx,sy);
+        if(found) Click(sx,sy);
+        else if(coinPoint){
+            // Invoke the very same source-plant handler as Board.MouseDown. The object was
+            // resolved by ordinary board hit-testing, not by picking through a widget/plant.
+            cob.MouseDown(cx,cy,1);
+        }else{
+            if(!close&&hits!=null)Console.Error.WriteLine($"[AvZ] cob-source-occluded tick={b.mMainCounter} row={sourceRow} col={sourceCol} hits={string.Join(",",hits)}");
+            return close?"cob-target-too-close":"cob-source-occluded";
+        }
         if (b.mCursorObject.mCursorType != CursorType.CobcannonTarget || !ReferenceEquals(b.mCursorObject.mCobCannonPlantID,cob))
             return "cob-selection-rejected";
 

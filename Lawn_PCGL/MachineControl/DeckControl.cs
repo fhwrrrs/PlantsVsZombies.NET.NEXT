@@ -2,6 +2,7 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using Sexy.TodLib;
 
 namespace Lawn.MachineControl;
 
@@ -12,7 +13,7 @@ internal static class DeckControl
     private static bool Number(string s, out int n) =>
         int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out n);
 
-    internal static object Request(LawnApp app, string command)
+    internal static object Request(LawnApp app, string command, bool boundPick = false)
     {
         var a = command.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var chooser = app.mSeedChooserScreen;
@@ -66,6 +67,24 @@ internal static class DeckControl
             if (card.mSeedState != (imitate ? ChosenSeedState.SEED_PACKET_HIDDEN : ChosenSeedState.SEED_IN_CHOOSER))
                 return Protocol.Error("card-already-selected");
             int before = chooser.mSeedsInBank;
+            // A fresh player gets a one-time *informational*, one-button notice
+            // when a legal but discouraged card is picked (e.g. daytime Puff).
+            // This never authorizes a Play/repick decision or another id-16 dialog.
+            var owner = GameBridge.Instance;
+            bool eligibleNotice = boundPick && !imitate && owner?.BackgroundEngaged == true &&
+                app.mPlayerInfo.mNeedsGrayedPlantWarning && chooser.SeedNotRecommendedToPick(seedType) != 0;
+            var board = chooser.mBoard;
+            var player = app.mPlayerInfo;
+            int[] prefix = eligibleNotice ? bank.Select(Code).ToArray() : null;
+            bool StillSamePick() => owner.BackgroundEngaged && ReferenceEquals(app.mPlayerInfo, player) &&
+                ReferenceEquals(app.mSeedChooserScreen, chooser) && ReferenceEquals(app.mBoard, board) &&
+                app.mGameScene == GameScenes.LevelIntro && board.mCurrentWave == 0 &&
+                board.mCutScene.mSeedChoosing && board.mCutScene.mPlacedZombies && !GameBridge.HasLocalCapture(app) &&
+                chooser.mSeedsInBank == before && chooser.mSeedsInFlight == 0 &&
+                card.mSeedState == ChosenSeedState.SEED_IN_CHOOSER &&
+                chooser.mChosenSeeds.Where(s => s?.mSeedState == ChosenSeedState.SEED_IN_BANK)
+                    .OrderBy(s => s.mSeedIndexInBank).Select(Code).SequenceEqual(prefix);
+            bool acknowledged = false;
             if (imitate)
             {
                 // Native dialog + native selection callback, not a manual assignment
@@ -79,9 +98,31 @@ internal static class DeckControl
                 wm.SetFocus(dialog);
                 dialog.SeedSelected(seedType);
             }
-            else chooser.SeedSelected(seedType);
+            else
+            {
+                chooser.SeedSelected(seedType);
+                // One synchronous native UI transaction, no simulated mouse,
+                // no global keys, no handoff window between validation and OK.
+                if (eligibleNotice && !player.mNeedsGrayedPlantWarning && StillSamePick() &&
+                    app.GetDialogCount() == 1 && app.GetDialog(16) is LawnDialog d &&
+                    d.GetType() == typeof(LawnDialog) && d.mIsModal && d.mId == 16 &&
+                    d.mDialogHeader == TodStringFile.TodStringTranslate("[DIALOG_WARNING]") &&
+                    d.mDialogLines == TodStringFile.TodStringTranslate("[NOT_RECOMMENDED_FOR_LEVEL]") &&
+                    d.mLawnNoButton == null && d.mLawnYesButton is {mId:1000,mVisible:true,mDisabled:false} ok &&
+                    ok.mLabel == TodStringFile.TodStringTranslate("[DIALOG_BUTTON_OK]"))
+                {
+                    d.ButtonDepress(ok.mId); // same guarded handler as the native OK button
+                    if (app.GetDialogCount() != 0 || board.mPaused || !StillSamePick() ||
+                        !chooser.mMouseVisible || chooser.mDisabled || chooser.mChooseState != SeedChooserState.Normal ||
+                        !Allowed(seedType)) return Protocol.Error("deck-changed-after-notice");
+                    chooser.SeedSelected(seedType); // previous call provably did not mutate the deck
+                    acknowledged = true;
+                }
+            }
             if (chooser.mSeedsInBank != before + 1)
                 return Protocol.Error(app.GetDialogCount() != 0 ? "deck-modal" : "card-not-picked");
+            if (acknowledged) return new { ok = true, result = "card-picked", slot = before + 1, seed = code,
+                acknowledgedNotice = "NOT_RECOMMENDED_FOR_LEVEL" };
             return new { ok = true, result = "card-picked", slot = before + 1, seed = code };
         }
 

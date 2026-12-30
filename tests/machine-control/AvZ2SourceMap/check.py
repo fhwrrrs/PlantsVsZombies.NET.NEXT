@@ -17,6 +17,36 @@ ROUND="AGetMainObject()->MPtr(0x160)->MRef<int>(0x6C)"
 EXIT="AGetPvzBase()->GameUi()==AAsm::ZOMBIES_WON"
 PACE="10.0 / AGetPvzBase()->TickMs()"
 class SourceMap(unittest.TestCase):
+    def test_opaque_directives_after_bom_whitespace_and_comments(self):
+        for header in ("\ufeff#define", "/* note */ #define", "/* first\n second */ #define",
+                       "\v#define", "/* note */ %:define"):
+            source = header + " X " + ROUND + "\r\nint f(){return " + ROUND + ";}\r\n"
+            out, report = m.convert(source)
+            self.assertIn(header + " X " + ROUND + "\r\n", out)
+            self.assertIn("return AGetMainObject()->SurvivalRound();", out)
+            self.assertNotEqual(report["status"], "mapped")
+    def test_quotient_requires_expression_boundary(self):
+        for prefix in ("2 / ", "factor * ", "sizeof ", "-"):
+            source = "double f(){return " + prefix + PACE + ";}"
+            out, report = m.convert(source, True)
+            self.assertEqual(out, source)
+            self.assertEqual(report["status"], "blocked")
+        src = "double f(){return 2 / (" + PACE + ");}"
+        self.assertEqual(m.convert(src, True)[0], "double f(){return 2 / (AvZNext::RequestedHostPace());}")
+    def test_unproven_qualified_api_keeps_spelling(self):
+        for prefix in ("bot.", "bot->", "Other::", "::"):
+            src = "void f(){" + prefix + "ARemovePlant(2,3);}"
+            out, report = m.convert(src, True)
+            self.assertEqual(out, src)
+            self.assertNotEqual(report["status"], "mapped")
+
+    def test_documented_lifecycle_and_wavelength_boundaries(self):
+        for api in ("AOnBeforeExit","AOnAfterInject","ASetWavelength"):
+            source=api+"(0);"
+            out,report=m.convert(source,True)
+            self.assertEqual(out,source)
+            self.assertEqual(report["status"],"blocked" if api=="AOnBeforeExit" else "requires-review")
+            self.assertEqual(report["findings"][0]["code"],api)
     def test_round(self):
         text=f"int stage(){{return {ROUND};}}"
         converted,report=m.convert(text)
@@ -137,6 +167,73 @@ class SourceMap(unittest.TestCase):
     def test_unknown_cannon_function_unchanged(self):
         src="int GetCobRecoverTime(APlant* p){return p->State();}"
         self.assertEqual(m.convert(src,True)[0],src)
+    def test_legacy_cannon_route_not_mapped_to_avz2(self):
+        for name,args in (("resetPaoList","{{1,3}}"),("autoGetPaoList",""),
+                          ("pao","2,8.75"),("recoverPao","5,8.8"),
+                          ("roofPao","2,9"),("fixLatestPao","")):
+            src=f"void AScript(){{pao_operator.{name}({args});}}"
+            out,report=m.convert(src)
+            self.assertEqual(out,src)
+            self.assertEqual(report["status"],"blocked")
+            self.assertEqual(report["findings"][0]["code"],"legacy-cannon-runtime")
+        with tempfile.TemporaryDirectory() as t:
+            src=Path(t)/"input.cpp";dst=Path(t)/"out";src.write_text("pao_operator.pao(2,8.75);")
+            run=subprocess.run([sys.executable,str(SDK/"source_map.py"),str(src),"--out",str(dst)],capture_output=True)
+            self.assertEqual(run.returncode,2)
+            self.assertFalse(dst.exists())
+
+    def test_direct_cannon_api_carries_native_contract(self):
+        for src in ("aCobManager.Fire(2,8.75);","aCobManager.RecoverFire(5,8.8);",
+                    "ACobManager::RawRoofFire(1,3,2,9);","AGetCobRecoverTime(p);"):
+            out,report=m.convert(src)
+            self.assertEqual(out,src)
+            self.assertEqual(report["status"],"requires-review")
+            self.assertIn(report["findings"][0]["code"],{"native-cannon-contract","native-cannon-recovery-profile"})
+        src='#include <dsl/shorthand.h>\nvoid AScript(){P(25,8.8f);PP(8.8f);}'
+        out,report=m.convert(src)
+        self.assertEqual(out,src)
+        self.assertEqual([f["code"] for f in report["findings"]],["native-dsl-cannon-timing"]*2)
+        self.assertEqual(m.convert('P(25,8.8f);')[1]["status"],"mapped")
+        src="AAsm::RoofFire(1,2,3);"
+        self.assertEqual(m.convert(src)[1]["status"],"blocked")
+        self.assertEqual(m.convert('// pao_operator.pao(2,9);\nconst char* s="aCobManager.Fire(2,9)";')[1]["status"],"mapped")
+
+    def test_cannon_contract_second_pass_context(self):
+        # Known types/names only; unrelated methods with identical spelling
+        # are left untouched, even in nested or qualified expressions.
+        cases=[
+            ("ACobManager mgr; mgr.RoofFire(2,9);","native-cannon-contract","requires-review"),
+            ("struct Unit{ ACobManager manager; void go(){manager.RoofFire(2,9);} };","native-cannon-contract","requires-review"),
+            ("AvZ::PaoOperator legacy; legacy.roofPao(2,9);","legacy-cannon-runtime","blocked"),
+            ("::AvZ::PaoOperator legacy;","legacy-cannon-runtime","blocked"),
+            ("using namespace AvZ; PaoOperator legacy;","legacy-cannon-runtime","blocked"),
+            ("AvZNext::ScheduleRawFire(ATime(2,20),1,3,2,9);","native-cannon-schedule","requires-review"),
+            ("if (aCobManager /* */ . Fire(2,9)>=0){}","native-cannon-contract","requires-review"),
+            ("#define FIRE() aCobManager.Fire(2,9)\n","native-cannon-contract","requires-review"),
+            ("\ufeff/* prefix */ #include /* opaque */ <dsl/shorthand.h>\nP(25,9);","native-dsl-cannon-timing","requires-review"),
+            ("/* prefix */ %:include \"dsl/shorthand.h\"\nP(25,9);","native-dsl-cannon-timing","requires-review"),
+        ]
+        for text,code,status in cases:
+            with self.subTest(text=text):
+                out,report=m.convert(text,True)
+                self.assertEqual(text,out)
+                self.assertEqual(report["status"],status)
+                self.assertIn(code,{x["code"] for x in report["findings"]})
+                if code=="native-cannon-schedule":
+                    self.assertIn("not fixed plant identity",report["findings"][0]["message"])
+                self.assertEqual(m.convert(text,True),(out,report))
+        for text in (
+            "struct Other { void RoofFire(int,int); }; Other obj; obj.RoofFire(2,9);",
+            "widget.pao_operator.pao(2,9);","widget.aCobManager.Fire(2,9);",
+            "Other::PaoOperator unrelated;","Other::ACobManager unrelated;",
+            "class PaoOperator {}; PaoOperator custom;",
+            "widget.AGetCobRecoverTime(1);",
+            '#include "other.h"\nP(2,9);',
+            'const char* s=R"(#include <dsl/shorthand.h>)"; P(2,9);',
+        ):
+            out,report=m.convert(text)
+            self.assertEqual((out,report["status"]),(text,"mapped"),text)
+
     def test_cli_partial_and_original_integrity(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

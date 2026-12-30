@@ -1,4 +1,4 @@
-#if PVZ_AVZ_PRIVATE_COMPAT
+#if PVZ_MACHINE_CONTROL
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -51,16 +51,16 @@ internal sealed class PrivateRosterScenario
     }
     private static string Digest(int[][] rows)=>Convert.ToHexString(SHA256.HashData(rows.SelectMany(row=>row).Select(x=>(byte)(x+1)).ToArray())).ToLowerInvariant();
     private static string Allowed(Board b)=>new(Enumerable.Range(0,33).Select(i=>b.mZombieAllowed[i]?'1':'0').ToArray());
-    internal object Current(LawnApp app,long epoch,int tick)
+    internal object Current(LawnApp app,long epoch,int tick,string profile="private-avz-native-roster-v1")
     {
         if(!Chooser(app))return Protocol.Error("private-roster-chooser-not-ready");
         var b=app.mBoard;var rows=Capture(b);
-        return new {ok=true,profile="private-avz-native-roster-v1",epoch,tick,round=b.mChallenge.mSurvivalStage,
+        return new {ok=true,profile,epoch,tick,round=b.mChallenge.mSurvivalStage,
             allowed=Allowed(b),rows,sha256=Digest(rows),configured=ReferenceEquals(configured,b)&&configuredRound==b.mChallenge.mSurvivalStage,poisoned=Poisoned};
     }
     // Explicit legacy fixed-slot scenario, separate from the native random
     // picker. Historical scripts set a 1000-slot plan, not just type weights.
-    internal object ConfigureExact(LawnApp app,string command,long epoch,int tick,Action invalidateTicket)
+    internal object ConfigureExact(LawnApp app,string command,long epoch,int tick,Action invalidateTicket,string profile="private-avz-exact-roster-v1")
     {
         if(Poisoned||!Chooser(app)||app.mSeedChooserScreen.mSeedsInFlight!=0||app.mSeedChooserScreen.mSeedsInBank!=0)
             return Protocol.Error("private-exact-roster-requires-empty-native-chooser");
@@ -115,8 +115,8 @@ internal sealed class PrivateRosterScenario
             b.RemoveCutsceneZombies();b.ProcessDeleteQueue();b.mCutScene.mPlacedZombies=false;b.mCutScene.PlaceStreetZombies();
             if(DeckRoster.BuildState(b.mZombies)==null)throw new InvalidOperationException("native exact preview unavailable");
             invalidateTicket();configured=b;configuredRound=round;
-            Console.WriteLine($"PVZ_PRIVATE_EXACT_ROSTER round={round} overrides={changes.Count} digest={Digest(rows)} (legacy explicit altered scenario)");
-            return new {ok=true,profile="private-avz-exact-roster-v1",epoch,tick,round,rows,allowed=Allowed(b),sha256=Digest(rows),preserveFlagBungees=preserve==1,configured=true,poisoned=false};
+            Console.WriteLine($"PVZ_EXACT_ROSTER profile={profile} round={round} overrides={changes.Count} digest={Digest(rows)} (legacy explicit altered scenario)");
+            return new {ok=true,profile,epoch,tick,round,rows,allowed=Allowed(b),sha256=Digest(rows),preserveFlagBungees=preserve==1,configured=true,poisoned=false};
         }
         catch(Exception ex)
         {
@@ -125,6 +125,8 @@ internal sealed class PrivateRosterScenario
             return new {ok=false,error="private-exact-roster-failed-restart",restored=true,poisoned=true};
         }
     }
+#if PVZ_AVZ_PRIVATE_COMPAT
+    // Conditioned random native generator stays limited to the private build.
     internal object Configure(LawnApp app,string command,long epoch,int tick,Action invalidateTicket)
     {
         if(Poisoned)return Protocol.Error("private-scenario-invalidated-restart");
@@ -198,5 +200,6 @@ internal sealed class PrivateRosterScenario
             return new {ok=false,error="private-roster-generation-failed-restart",attempts,elapsedMs=timer.ElapsedMilliseconds,restored=true,poisoned=true};
         }
     }
+#endif
 }
 #endif

@@ -290,6 +290,15 @@ namespace Sexy
 
         public bool UpdateApp()
         {
+#if PVZ_MACHINE_CONTROL
+            // The framework has already handled real input at this boundary.
+            // Do not repeat audio/RNG, playtime, deletion or protocol prelude
+            // for a turn abandoned by the user's handoff/focus transition.
+            if(this is Lawn.LawnApp interrupted&&
+               Lawn.MachineControl.GameBridge.Instance?.TakeInterruptedPrelude(interrupted)==true){
+                interrupted.CommitPreparedMachineTick();return true;
+            }
+#endif
             UpdateAudio();
             UpdateInput();
             if (SexyAppBase.FirstRun && ShowRunWhenLockedMessage())

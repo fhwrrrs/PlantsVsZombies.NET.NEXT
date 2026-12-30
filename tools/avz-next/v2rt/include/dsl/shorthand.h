@@ -104,6 +104,10 @@ inline void targetCheck(float col){
 }
 inline void fire(const std::vector<int>& rows,float col,std::optional<RoofPlane> roof={}){
     auto* main=AGetMainObject();const bool onRoof=main->Scene()==4;
+    // Reject a packed target that cannot exist on this board before issuing
+    // any valid prefix. Runtime shortage/rejections remain per-request.
+    for(int row:rows)
+        if(row<1||row>main->Rows())throw std::invalid_argument("cannon row outside native board");
     ACobManager restricted;
     ACobManager* manager=&aCobManager;
     if(roof){
@@ -116,7 +120,6 @@ inline void fire(const std::vector<int>& rows,float col,std::optional<RoofPlane>
         restricted.SetList(cells);manager=&restricted;
     }
     for(int row:rows){
-        if(row<1||row>main->Rows())throw std::invalid_argument("cannon row outside native board");
         if((onRoof?manager->RoofFire(row,col):manager->Fire(row,col))<0)
             throw std::runtime_error("DSL nominal cannon target has no currently usable source");
     }
