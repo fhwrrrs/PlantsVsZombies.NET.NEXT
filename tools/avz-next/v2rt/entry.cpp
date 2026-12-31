@@ -569,10 +569,9 @@ Frame readFrame(const std::string& head){
     return f;
 }
 }
-int main(){
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
-    try{
+// One AScript registration + one observed native fight, using existing protocol records.
+static bool runRound(bool first){
+
         const char* rosterRequested=std::getenv("PVZ_AVZ2_ROSTER");
         const bool roster=rosterRequested&&std::string(rosterRequested)=="1";
         if(roster){
@@ -657,7 +656,7 @@ int main(){
         if(const char* v=std::getenv("PVZ_AVZ2_MENU_RETURN");v&&std::string_view(v)=="1")AvZNext::Detail::menuReturnEnabled=true;
         if(const char* v=std::getenv("PVZ_AVZ2_MENU_START");v){std::istringstream in(v);int mode;std::string extra;if(!(in>>mode)||in>>extra||mode<0||mode>15)throw std::logic_error("invalid menu start mode");AvZNext::Detail::menuStartMode=mode;}
         if(activeScript&&AvZNext::Detail::workerHooksEnabled)throw std::logic_error("worker hook requires startup registration");
-        AvZNext::Detail::dispatchWorkerHooks();
+        if(first)AvZNext::Detail::dispatchWorkerHooks();
         auto startScript=[hooks]{
             AvZNext::Detail::dispatchHooks(AvZNext::Detail::HookEvent::BeforeScript);
             AScript();
@@ -829,19 +828,53 @@ int main(){
                 }
                 require(line()=="END");
                 r.finishFight(std::move(reason),final);
-                std::cout<<"DONE\n"<<std::flush;return 0;
+                std::cout<<"DONE\n"<<std::flush;
+                return AvZNext::Detail::observedExitReason=="survival-transition" &&
+                       AvZNext::Detail::reloadIntent==AReloadMode::MAIN_UI_OR_FIGHT_UI;
             }
             r.observe(readFrame(head),std::cout);
             if(r.stop&&r.pending.empty()){
                 if(!r.effectVerifications.empty())throw std::runtime_error("script stopped before actual plant effect verification");
                 if(r.returnToMenuRequested)std::cout<<"MENU_RETURN\n";
-                std::cout<<"DONE\n"<<std::flush;return 0;
+                std::cout<<"DONE\n"<<std::flush;return false;
             }
             if(r.scriptPaceEnabled&&r.paceDirty){std::cout<<"PACE "<<r.paceMilli<<'\n';r.paceDirty=false;}
             std::cout<<"END\n"<<std::flush;
         }
         if(!r.pending.empty())throw std::runtime_error("host disconnected before real operation acknowledgements");
         throw std::runtime_error("host disconnected without stop");
+}
+static void resetRound(){
+    using namespace AvZNext::Detail;
+    auto& rt=r();
+    // finishFight resolved receipts, stopped timers and destroyed coroutines while the old runtime was live.
+    require(rt.finishedFight && rt.pending.empty() && rt.connections.empty() && rt.tasks.empty());
+    const auto lastId=rt.serial;
+    rt=Runtime{}; rt.serial=lastId; // never let a saved request ID alias a new request
+    observedExitReason.clear(); terminalObservation.reset(); hookRegistrationClosed=false;
+    reloadIntent=AReloadMode::NONE; noticeCount=0;
+    previewRoster.reset(); deckIntent.reset(); naturalRosterIntent.reset();
+    liveExactBase.reset(); liveExactWaves.clear(); exactPreserveFlagBungees=false;
+    repairStatuses.clear(); aCobManager=ACobManager{}; aPainter=APainter{};
+    aIceFiller.ResetRoundState(); aPlantFixer.ResetRoundState();
+    if(resetLegacyDefaults)resetLegacyDefaults();
+    // stateHooks(), workerHooks() belong to living C++ objects, not the finished board frame.
+}
+int main(){
+    std::ios::sync_with_stdio(false); std::cin.tie(nullptr);
+    try{
+        const char* opt=std::getenv("PVZ_AVZ2_PERSIST_ROUNDS");
+        if(!opt || std::string_view(opt)!="1"){(void)runRound(true);return 0;}
+        std::cout<<"ROUNDSESSION 1\n"<<std::flush;
+        bool nextAllowed=true;
+        for(int i=1;;++i){
+            const auto control=line();
+            if(control=="CLOSE"){std::cout<<"CLOSED\n"<<std::flush;return 0;}
+            int requested=0;fields(control,"BEGIN",requested);
+            require(nextAllowed && requested==i && i<=20);
+            if(i>1)resetRound();
+            nextAllowed=runRound(i==1);
+        }
     }catch(const std::exception& e){
         std::cerr<<"AvZ2 SDK rejected session: "<<e.what()<<'\n';return 2;
     }catch(...){

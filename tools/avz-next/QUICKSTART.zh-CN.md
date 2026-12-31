@@ -96,4 +96,6 @@ python tools/avz-next/temporal-strategy-port/temporal_convert.py "$qa/temporal" 
 
 验收两轮应看到两次独立的 roster 原生回读、两次完整战斗/自然结束、同一 boardSession 的连续轮次，并在次轮结束后观测第三次选卡。
 `stopped=round-budget` 只是次数已用完，不能替代这条证据。普通无声明脚本不会被悄悄换怪。
-**限制：** 当前每次重登用新 C++ worker，自定义全局/static 变量不跨轮保留；qrmd 的 Script 每次自行重建卡组和炮序。不要把该策略的跨关结果外推到依赖全局计数器的任意脚本。
+**默认行为：** 每次重登用新 C++ worker，自定义全局/static 变量不跨轮保留；qrmd 的 Script 每次自行重建卡组和炮序。不要把该策略的跨关结果外推到依赖全局计数器的任意脚本。
+
+可选：同盘跨轮需要普通 C++ 全局和函数 static 保持时，重新编译 worker 并加 `--persist-rounds`。只在自然结算后继续；原版裸指针不能跨帧读取。见[常驻模式用法、边界与协议回归](../../tests/machine-control/AvZPersistentRounds/README.zh-CN.md)。

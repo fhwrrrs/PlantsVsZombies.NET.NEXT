@@ -971,6 +971,8 @@ struct Runtime {
     std::ostream* out=nullptr;
     std::shared_ptr<Connection> runningScope;
     std::function<void()> firstActiveScript;
+    Runtime()=default;
+    Runtime& operator=(Runtime&&)=default;
     ~Runtime(){tasks.clear();connections.clear();} // release coroutine guards while maps still live
     void requireFrame()const{
         if(!current||!runningCallback)throw std::logic_error("AvZ2 state/action requires an observed active frame callback");
@@ -1358,6 +1360,8 @@ struct Runtime {
         }catch(...){runningCallback=false;throw;}
     }
 };
+// Adapter-owned cleanup only; no script object is copied or re-created.
+inline void (*resetLegacyDefaults)()=nullptr;
 inline Runtime runtime;
 inline Runtime& r(){return runtime;}
 inline const ASeed& liveSeedSlot(int slot,int expectedCard){

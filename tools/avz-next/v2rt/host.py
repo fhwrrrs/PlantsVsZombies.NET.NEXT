@@ -90,7 +90,7 @@ class Frames:
 
 class Worker:
     """Strict ASCII record protocol. stdout is not a shell and cannot choose its destination."""
-    def __init__(self,path,preview_roster=False,select_cards=False,grid_cooldown=False,*,collect_ordinary=False,visible_items=False,zombie_state=False,zombie_geometry=False,plant_reject=False,entity_health=False,fight_hooks=False,active_script=False,cobs=False,cob_cooldown=False,cob_repair=False,natural_roster_port=False,legacy_exact_roster=False,plant_geometry=False,reload_metadata=False,plant_position=False,grid_centers=False,script_hud=False,seed_cost=False,seed_base=False,script_pace=False,plant_effects=False,cob_state=False,file_log_dir=None,cob_countdown=False,survival_round=False,allow_deck_fill=False,board_keys=False,board_mouse=False,worker_hooks=False,script_notices=False,menu_start=None,menu_return=False,card_proof=False,confirmed_card=False,private_avz=False,private_history=False,private_maid=False,private_entities=False,private_scenario=None,private_roster=None,private_wavelength=None,private_exact_roster=None,reload_cancel_key=None,original_lawn_coordinates=False,original_lawn_hud=False,original_full_zombies=False,original_full_grid=False,original_plant_lookup=False,original_zombie_extras=False,held_removal=False,original_full_plants=False,original_private_startup_sun=False,original_ash_timing=False,original_private_exit_observation=False):
+    def __init__(self,path,preview_roster=False,select_cards=False,grid_cooldown=False,*,collect_ordinary=False,visible_items=False,zombie_state=False,zombie_geometry=False,plant_reject=False,entity_health=False,fight_hooks=False,active_script=False,cobs=False,cob_cooldown=False,cob_repair=False,natural_roster_port=False,legacy_exact_roster=False,plant_geometry=False,reload_metadata=False,plant_position=False,grid_centers=False,script_hud=False,seed_cost=False,seed_base=False,script_pace=False,plant_effects=False,cob_state=False,file_log_dir=None,cob_countdown=False,survival_round=False,allow_deck_fill=False,board_keys=False,board_mouse=False,worker_hooks=False,script_notices=False,menu_start=None,menu_return=False,card_proof=False,confirmed_card=False,private_avz=False,private_history=False,private_maid=False,private_entities=False,private_scenario=None,private_roster=None,private_wavelength=None,private_exact_roster=None,reload_cancel_key=None,original_lawn_coordinates=False,original_lawn_hud=False,original_full_zombies=False,original_full_grid=False,original_plant_lookup=False,original_zombie_extras=False,held_removal=False,original_full_plants=False,original_private_startup_sun=False,original_ash_timing=False,original_private_exit_observation=False,persist_rounds=False):
         exe=pathlib.Path(path).resolve(strict=True)
         if not exe.is_file():raise ValueError("trusted script executable required")
         env=dict(os.environ,PVZ_AVZ2_PLACE_ITEMS="1",PVZ_AVZ2_SEED_CD="1",PVZ_AVZ2_ZOMBIE_DETAIL="1")
@@ -98,6 +98,8 @@ class Worker:
                           ("PVZ_AVZ2_MENU_START",str(menu_start) if menu_start is not None else None),("PVZ_AVZ2_MENU_RETURN","1" if menu_return else None)):
             env.pop(key,None)
             if value is not None:env[key]=value
+        env.pop("PVZ_AVZ2_PERSIST_ROUNDS",None)
+        if persist_rounds:env["PVZ_AVZ2_PERSIST_ROUNDS"]="1"
         env.pop("PVZ_AVZ2_PRIVATE_WAVELENGTH",None)
         if private_wavelength is not None:env["PVZ_AVZ2_PRIVATE_WAVELENGTH"]="1"
         env.pop("PVZ_AVZ2_PRIVATE_EXACT_ROSTER",None)
@@ -269,6 +271,34 @@ class Worker:
             try:self.proc.wait(3)
             except subprocess.TimeoutExpired:self.proc.kill();self.proc.wait(3)
         self.proc.stdin.close();self.proc.stdout.close()
+
+class _RoundWorker:
+    """Own a single child and immutable permission profile for this bounded game session."""
+    def __init__(self):
+        self.worker=None;self.profile=None;self.number=0;self.expected=None;self.between=False
+    def acquire(self,path,opts,ask,deadline):
+        if self.expected is not None:
+            live=_fight_state(ask)
+            if any(live[k]!=self.expected[k] for k in ("boardSession","mode","round")) or live["phase"] not in ("chooser","playing"):
+                raise RuntimeError("persistent worker no longer on approved next round")
+        if self.worker is None:
+            self.profile=(path,opts.copy())
+            self.worker=Worker(path,persist_rounds=True,**opts)
+            if self.worker.line(deadline)!="ROUNDSESSION 1":raise RuntimeError("worker lacks persistent-round protocol; rebuild with current SDK")
+        elif self.profile!=(path,opts) or not self.between:
+            raise RuntimeError("persistent worker profile or lifecycle changed")
+        self.number+=1;self.between=False
+        self.worker.send([f"BEGIN {self.number}"],deadline)
+        return self.worker
+    def close(self,normal):
+        if self.worker is None:return
+        try:
+            if normal and self.between:
+                deadline=time.monotonic()+3
+                self.worker.send(["CLOSE"],deadline)
+                if self.worker.line(deadline)!="CLOSED" or self.worker.proc.wait(3)!=0:
+                    raise RuntimeError("persistent worker failed orderly shutdown")
+        finally:self.worker.close()
 
 def _fog_hidden(f):return f["scene"]==3 and f.get("_private_fogless") is not True
 
@@ -1293,7 +1323,7 @@ def _configure_legacy_roster(ask,line,start,before,report,*,bound_ticket=None,bu
     report(dict(kind="legacy-exact-roster",declared=True,sourceDeclaration=intent["raw"],round=start["round"],preserveFlagBungees=preserve,sha256=intent["sha256"],rows=intent["rows"],native=readback))
     return intent
 
-def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,trace=None,preview_roster=False,select_cards=False,grid_cooldown=False,*,visible_items=False,zombie_state=False,zombie_geometry=False,plant_reject=False,entity_health=False,fight_hooks=False,active_script=False,cobs=False,cob_cooldown=False,cob_repair=False,exact_sync=False,natural_roster_port=False,legacy_exact_roster=False,plant_geometry=False,reload_metadata=False,plant_position=False,grid_centers=False,script_hud=False,seed_cost=False,seed_base=False,script_pace=False,plant_effects=False,cob_impacts=False,deck_warning_wait=0,cob_state=False,file_log_root=None,cob_countdown=False,survival_round=False,allow_deck_fill=False,board_keys=False,board_mouse=False,worker_hooks=False,script_notices=False,menu_start=None,menu_return=False,menu_wait=0,card_proof=False,confirmed_card=False,private_avz=False,private_history=None,private_maid=False,private_entities=False,private_scenario=None,private_roster=None,private_wavelength=None,private_exact_roster=None,reload_cancel_key=None,original_lawn_coordinates=False,original_lawn_hud=False,original_full_zombies=False,original_full_grid=False,original_plant_lookup=False,original_zombie_extras=False,held_removal=False,original_full_plants=False,original_private_startup_sun=False,original_ash_effects=False,original_ash_timing=False,original_private_exit_observation=False,recording_pace_1x=False,background=False,_legacy_bound=0,_legacy_expected=None):
+def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,trace=None,preview_roster=False,select_cards=False,grid_cooldown=False,*,visible_items=False,zombie_state=False,zombie_geometry=False,plant_reject=False,entity_health=False,fight_hooks=False,active_script=False,cobs=False,cob_cooldown=False,cob_repair=False,exact_sync=False,natural_roster_port=False,legacy_exact_roster=False,plant_geometry=False,reload_metadata=False,plant_position=False,grid_centers=False,script_hud=False,seed_cost=False,seed_base=False,script_pace=False,plant_effects=False,cob_impacts=False,deck_warning_wait=0,cob_state=False,file_log_root=None,cob_countdown=False,survival_round=False,allow_deck_fill=False,board_keys=False,board_mouse=False,worker_hooks=False,script_notices=False,menu_start=None,menu_return=False,menu_wait=0,card_proof=False,confirmed_card=False,private_avz=False,private_history=None,private_maid=False,private_entities=False,private_scenario=None,private_roster=None,private_wavelength=None,private_exact_roster=None,reload_cancel_key=None,original_lawn_coordinates=False,original_lawn_hud=False,original_full_zombies=False,original_full_grid=False,original_plant_lookup=False,original_zombie_extras=False,held_removal=False,original_full_plants=False,original_private_startup_sun=False,original_ash_effects=False,original_ash_timing=False,original_private_exit_observation=False,recording_pace_1x=False,background=False,_legacy_bound=0,_legacy_expected=None,_round_worker=None):
     if type(background) is not bool or (background and (not exact_sync or private_avz)):
         raise ValueError("background mode requires ordinary exact sync, never a private profile")
     if type(legacy_exact_roster) is not bool or (legacy_exact_roster and (not (background and exact_sync and preview_roster and select_cards and fight_hooks) or natural_roster_port or private_avz or private_scenario is not None or private_exact_roster is not None or private_roster is not None or private_wavelength is not None or active_script)):
@@ -1622,7 +1652,7 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
         if plant_effects:opts["plant_effects"]=True
         if original_ash_timing:opts["original_ash_timing"]=True
         if file_log_dir is not None:opts["file_log_dir"]=file_log_dir
-        worker=Worker(trusted_exe,**opts)
+        worker=Worker(trusted_exe,**opts) if _round_worker is None else _round_worker.acquire(trusted_exe,opts,ask,min(deadline,time.monotonic()+5))
     else:
         worker=Worker(trusted_exe,preview_roster=True,select_cards=True) if select_cards else Worker(trusted_exe,preview_roster=True) if preview_roster else Worker(trusted_exe)
     pending={};acks=[];identity_proofs={};frames=Frames(private_fogless=scenario_start is not None and bool(private_scenario&2));count=0;last=0;receipt_count=0;issued=0;initial_fight=None
@@ -1681,6 +1711,9 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
             if len(words)!=2 or words[0]!="RELOAD":raise RuntimeError("missing explicit C++ reload mode")
             reload_mode=_value(words[1],0,2)
         def result(**values):
+            if _round_worker is not None:
+                _round_worker.between=True
+                values.update(workerPID=worker.proc.pid,registration=_round_worker.number)
             if file_log_dir is not None:values["fileLogDirectory"]=str(file_log_dir)
             if reload_metadata:values.update(reloadMode=reload_mode,initialFight=initial_fight)
             if _legacy_bound:values.update(legacyChooser={k:legacy_start[k] for k in ("boardSession","epoch","tick","round","mode")},legacyTicketBefore=legacy_ticket,legacyTicketAfter=ticket)
@@ -1835,6 +1868,8 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
                 initial_fight=_fight_state(ask)
                 if not initial_fight["active"] or initial_fight["boardSession"] is None or initial_fight["epoch"]!=f["epoch"] or initial_fight["tick"]<f["tick"]:
                     raise RuntimeError("first active frame is not bound to the native fight")
+                if _round_worker is not None and _round_worker.expected is not None and any(initial_fight[k]!=_round_worker.expected[k] for k in ("boardSession","mode","round")):
+                    raise RuntimeError("persistent first frame not on approved next round")
                 if _legacy_bound and any(initial_fight[k]!=legacy_start[k] for k in ("boardSession","round","mode")):
                     raise RuntimeError("legacy fight does not belong to the committed chooser")
                 if survival_round and initial_fight["tick"]!=f["tick"]:raise RuntimeError("survival round not bound to held native tick")
@@ -2306,7 +2341,7 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
             except Exception:pass
         if private_history is not None:
             private_history.active=False;private_history.playing=False;private_history.paused=False;private_history.play_index=None
-        worker.close()
+        if _round_worker is None:worker.close()
 
 def _reload_transition(initial,now,mode,departed=False):
     """Read-only gate, never infer reload from a pause or protocol epoch."""
@@ -2331,7 +2366,20 @@ def _reload_transition(initial,now,mode,departed=False):
         if delta==1 and mode==2 and now.get("phase")=="chooser" and now.get("wave")==0:return "ready"
     return "wait"
 
-def run_reloading(client,trusted_exe,timeout=180,poll_interval=.025,max_rounds=2,*,before_round=None,**options):
+def run_reloading(client,trusted_exe,timeout=180,poll_interval=.025,max_rounds=2,*,before_round=None,persist_rounds=False,**options):
+    if type(persist_rounds) is not bool:raise ValueError("invalid persistent-worker option")
+    if persist_rounds and (options.get("private_avz") or options.get("file_log_root") is not None or options.get("menu_start") is not None or options.get("menu_return")):
+        raise ValueError("persistent workers support ordinary same-board fights only, without menus/private/file-log profiles")
+    session=_RoundWorker() if persist_rounds else None
+    normal=False
+    try:
+        result=_run_rounds(client,trusted_exe,timeout,poll_interval,max_rounds,before_round,session,options)
+        normal=True
+        return result
+    finally:
+        if session is not None:session.close(normal)
+
+def _run_rounds(client,trusted_exe,timeout,poll_interval,max_rounds,before_round,session,options):
     """Finite supervised same-process reload; only the normal native chooser.
     New worker has fresh C++ globals. No memory reinjection or automatic game restart.
     before_round is harness-only trusted native chooser input, not script code.
@@ -2349,21 +2397,24 @@ def run_reloading(client,trusted_exe,timeout=180,poll_interval=.025,max_rounds=2
     for index in range(max_rounds):
         if before_round:before_round(index,expected)
         scope={"_legacy_bound":max_rounds,"_legacy_expected":expected} if legacy else {}
+        if session is not None:
+            session.expected=expected
+            scope["_round_worker"]=session
         summary=run_live(client,trusted_exe,remaining(),poll_interval,reload_metadata=True,**scope,**options)
         initial=summary["initialFight"];mode=summary["reloadMode"]
         if initial is None:raise RuntimeError("reload worker did not enter a native fight")
         if expected is not None and (initial["boardSession"],initial["round"])!=(expected["boardSession"],expected["round"]):
             raise RuntimeError("worker entered an unexpected board or round")
         runs.append(summary)
-        if legacy and mode==2 and not summary.get("reloadCancelled") and summary.get("fightExit") not in ("lost","survival-transition"):
+        if (legacy or session is not None) and mode==2 and not summary.get("reloadCancelled") and summary.get("fightExit") not in ("lost","survival-transition"):
             return dict(runs=runs,stopped="worker-stopped-before-terminal")
         if mode==0 or summary.get("fightExit")=="lost" or index+1==max_rounds:break
-        if legacy:
+        if legacy or session is not None:
             if mode!=2:return dict(runs=runs,stopped="script-mode-not-same-board")
         departed=False
         while True:
             now=_fight_state(ask)
-            if legacy and now["boardSession"]!=initial["boardSession"]:raise RuntimeError("legacy reload board departed")
+            if (legacy or session is not None) and now["boardSession"]!=initial["boardSession"]:raise RuntimeError("legacy reload board departed")
             decision=_reload_transition(initial,now,mode,departed)
             if decision=="lost":return dict(runs=runs,stopped="lost")
             if decision=="departed":departed=True
@@ -2419,6 +2470,7 @@ def main():
     p.add_argument("--cob-state",action="store_true",help="explicit current visible cannon phases 35–38; requires --cobs --exact-sync")
     p.add_argument("--cobs",action="store_true",help="enable observed cannon readiness and ordinary legal cannon actions")
     p.add_argument("--fight-hooks",action="store_true",help="bind C++ state hooks to one native fight and verified terminal transition")
+    p.add_argument("--persist-rounds",action="store_true",help="keep ordinary C++ globals/static across verified same-board survival rounds (rebuild worker)")
     p.add_argument("--max-rounds",type=int,help="explicit finite normal native chooser reload (1..20), requires --fight-hooks; fresh isolated worker per round")
     p.add_argument("--active-script",action="store_true",help="start AScript after first native fight frame (requires --fight-hooks, no chooser/roster)")
     p.add_argument("--exact-sync",action="store_true",help="bounded cooperative one-tick native lease for exact AConnect callbacks (default 1x; no blocking fallback)")
@@ -2426,6 +2478,7 @@ def main():
     p.add_argument("--legacy-exact-roster",action="store_true",help="explicitly apply declared historical AVERAGE roster to fresh-storage survival chooser; requires background, exact sync, preview, card selection and fight hooks")
     p.add_argument("--allow-natural-roster-port",action="store_true",help="explicitly accept natural native roster instead of original ASetZombies; requires preview/chooser")
     args=p.parse_args()
+    if args.persist_rounds and args.max_rounds is None:p.error("--persist-rounds requires --max-rounds")
     reload_cancel_key=None
     if args.reload_cancel_key is not None:
         k=args.reload_cancel_key
@@ -2476,7 +2529,7 @@ def main():
     try:
         c=Client([str(game),"-machine-control=stdio-v2-background-legacy-roster" if args.legacy_exact_roster else "-machine-control=stdio-v2-background" if args.background else "-machine-control=stdio-v2","-storage="+str(pathlib.Path(args.saves).resolve())],cwd=game.parent,version=2)
         runner=run_reloading if args.max_rounds is not None else run_live
-        reload_options={"max_rounds":args.max_rounds} if args.max_rounds is not None else {}
+        reload_options={"max_rounds":args.max_rounds,"persist_rounds":args.persist_rounds} if args.max_rounds is not None else {}
         stats=runner(c,args.trusted_script,args.timeout,args.poll,**reload_options,max_frames=args.max_frames,trace=recorder,preview_roster=args.preview_roster,select_cards=args.select_cards,grid_cooldown=args.grid_cooldown,zombie_state=args.zombie_state,zombie_geometry=args.zombie_geometry,plant_reject=args.plant_reject,entity_health=args.entity_health,fight_hooks=args.fight_hooks,active_script=args.active_script,cobs=args.cobs,cob_cooldown=args.cob_cooldown,cob_repair=args.cob_repair,exact_sync=args.exact_sync,natural_roster_port=args.allow_natural_roster_port,legacy_exact_roster=args.legacy_exact_roster,plant_geometry=args.plant_geometry,plant_position=args.plant_position,visible_items=args.visible_items,grid_centers=args.grid_centers,script_hud=args.script_hud,seed_cost=args.seed_cost,seed_base=args.seed_base,script_pace=args.script_pace,plant_effects=args.plant_effects,cob_impacts=args.cob_impacts,deck_warning_wait=args.deck_warning_wait,cob_state=args.cob_state,file_log_root=args.file_log_root,cob_countdown=args.cob_countdown,survival_round=args.survival_round,allow_deck_fill=args.allow_deck_fill,board_keys=args.board_keys,board_mouse=args.board_mouse,reload_cancel_key=reload_cancel_key,worker_hooks=args.worker_start_hooks,script_notices=args.script_notices,menu_start=args.menu_start,menu_return=args.menu_return,menu_wait=args.menu_wait,card_proof=args.card_proof,confirmed_card=args.confirmed_card,original_lawn_coordinates=args.original_lawn_coordinates,original_lawn_hud=args.original_lawn_hud,background=args.background);success=True
         print(stats)
     finally:

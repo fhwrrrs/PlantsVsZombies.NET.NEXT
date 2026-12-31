@@ -238,6 +238,7 @@ class PaoOperator{
     std::shared_ptr<ACobManager> manager_=std::make_shared<ACobManager>();
 public:
     PaoOperator()=default;
+    void resetRoundState(){manager_=std::make_shared<ACobManager>();}
 private:
     static void fireOrdinary(ACobManager& manager,int row,float col){
         if(manager.Fire(row,col)>=0)return;
@@ -325,6 +326,17 @@ public:
     void resetFixHp(int hp){Port::dispatch([fixer=fixer_,hp]{fixer->SetHp(hp);});}
 };
 inline PlantFixer plant_fixer;
+// Static registration, not a fight hook: one-shot workers still require no new host flags.
+inline const bool registeredRoundDefaults=[]{
+    AvZNext::Detail::resetLegacyDefaults=+[]{
+        Port::cursor.reset(); Port::cannonRefusals=0; legacyNamedDeck.clear();
+        pao_operator.resetRoundState(); ice_filler=IceFiller{}; plant_fixer=PlantFixer{};
+#ifdef PVZNEXT_LEGACY_SCOPED_QUEUE_PORT
+        Port::ScopedQueue::discard(); // QueueHook renews per-tick accounting in BeforeScript.
+#endif
+    };
+    return true;
+}();
 // Only the historical global collector represents the one collector owned by the ordinary host.
 enum TickStatus{STOPPED=0,PAUSED=1,RUNNING=2};
 class ItemCollector{

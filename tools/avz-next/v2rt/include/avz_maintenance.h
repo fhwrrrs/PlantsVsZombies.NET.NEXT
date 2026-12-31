@@ -101,6 +101,7 @@ class AIceFiller : public ATickRunnerWithNoStart {
         s.status.phase="rejected";s.status.detail="no visible legal dormant ice";
     }
 public:
+    void ResetRoundState(){Stop();state=std::make_shared<State>();lifetime=std::make_shared<const int>(0);}
     void Start(const std::vector<AGrid>& cells){
         if(!IsStopped())throw std::logic_error("ice filler already running");
         auto next=std::make_shared<State>();next->cells=AvZNext::Detail::maintenanceList(cells);if(next->cells.empty())throw std::invalid_argument("empty ice list");
@@ -183,6 +184,7 @@ class APlantFixer : public ATickRunnerWithNoStart {
         }
     }
 public:
+    void ResetRoundState(){Stop();state=std::make_shared<State>();}
     void Start(int type,const std::vector<AGrid>& cells={},int fixHp=150){
         if(!IsStopped()||!valid(type)||fixHp<0||fixHp>100000)throw std::invalid_argument("unsupported fixer type/threshold or already running");
         auto next=std::make_shared<State>();next->type=type;next->fixHp=fixHp;next->useCoffee=state->useCoffee;next->cells=AvZNext::Detail::maintenanceList(cells);next->autoList=cells.empty();
