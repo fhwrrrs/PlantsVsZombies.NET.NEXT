@@ -409,7 +409,7 @@ internal sealed class VisibleFrame
     // Supply the cursor of a prior *complete* frame to request a delta. A missed
     // or expired base always returns full/reset. Same tick is never re-scanned;
     // it is explicitly unchanged only for a complete available cursor.
-    internal object Read(LawnApp app,long epoch,int tick,int wave,int? waveStart,long? baseEpoch=null,int? baseTick=null,int? confirmedLead=null,bool includeGrid=false,Func<object> rejectFactory=null,bool includeHealth=false,bool includeCobCooldown=false,bool includePlantGeometry=false,bool includeGridCenters=false)
+    internal object Read(LawnApp app,long epoch,int tick,int wave,int? waveStart,long? baseEpoch=null,int? baseTick=null,int? confirmedLead=null,bool includeGrid=false,Func<object> rejectFactory=null,bool includeHealth=false,bool includeCobCooldown=false,bool includePlantGeometry=false,bool includeGridCenters=false,Func<object> dropsFactory=null)
     {
         Board board=app?.mBoard;
         // If an inactive/modal/fog transition happened without a tick increment,
@@ -460,7 +460,7 @@ internal sealed class VisibleFrame
             complete=c.Complete,truncated=new {seeds=c.SeedsCut,plants=c.PlantsCut,zombies=c.ZombiesCut,placeItems=c.PlaceItemsCut},
             enemiesHidden=c.Hidden,seeds=c.Seeds,plants,zombies,removedPlants,removedZombies,
             placeItemsHidden=c.Hidden||c.PlaceItemsCut,placeItems=c.PlaceItemsCut?Array.Empty<PlaceItemRow>():c.PlaceItems,
-            entityHealth=includeHealth,cobCooldown=includeCobCooldown,plantGeometry=includePlantGeometry,gridCenters=includeGridCenters?c.Centers:null,gridCooldown=includeGrid?gridCooldown:null,plantReject=rejectRequested?plantReject:null,
+            ordinaryDrops=c.Active?dropsFactory?.Invoke():null,entityHealth=includeHealth,cobCooldown=includeCobCooldown,plantGeometry=includePlantGeometry,gridCenters=includeGridCenters?c.Centers:null,gridCooldown=includeGrid?gridCooldown:null,plantReject=rejectRequested?plantReject:null,
             limits=new {seeds=MaxSeeds,plants=MaxPlants,zombies=MaxZombies,placeItems=MaxPlaceItems,scans=ScanBudget}};
     }
 }

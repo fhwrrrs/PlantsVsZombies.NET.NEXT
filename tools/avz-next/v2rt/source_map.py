@@ -524,9 +524,8 @@ def convert(source, adaptations=False, private_compat=False, unused_replay_conte
                             "native-cannon-cooldown",
                             "actual current native cannon recovery; old-engine constants and animation indices are not equivalent",True)
 
-    # A synchronous result can only be mapped where the old pointer is used
-    # as a success predicate. The native ACK is boolean, not an APlant pointer.
-    # No change if a caller needs dereference, pointer storage or identity.
+    # Preserve boolean-only uses separately from the narrowly mapped public
+    # same-frame observation borrow. Ordinary valueless requests stay async.
     def simple_card_call(i):
         if i+1>=len(tokens) or tokens[i].value!="ACard" or tokens[i+1].value!="(":
             return None
@@ -546,7 +545,11 @@ def convert(source, adaptations=False, private_compat=False, unused_replay_conte
         if close is None:continue
         following=[t.value for t in tokens[close+1:close+3]]
         preceding=[t.value for t in tokens[max(0,i-2):i]]
-        if preceding in (["if","("],["while","("]) and following[:1]==[")"]:
+        if (i>=4 and [t.value for t in tokens[i-4:i-2]]==["auto","*"] and
+                IDENT.fullmatch(tokens[i-2].value) and tokens[i-1].value=="=" and following[:1]==[";"]):
+            replace(tokens[i].start,tokens[i].end,"AvZNext::ConfirmedPlant","confirmed-card-plant-borrow",
+                    "held tick checked public new plant; read-only until next frame, unavailable or failed returns nullptr; requires --confirmed-card --exact-sync",True)
+        elif preceding in (["if","("],["while","("]) and following[:1]==[")"]:
             replace(tokens[i].start,tokens[i].end,"AvZNext::ConfirmedCard","confirmed-card-bool",why,True)
         elif preceding in (["if","("],["while","("]) and following in (["!=","nullptr"],["==","nullptr"]):
             call=source[tokens[i].end:tokens[close].end]

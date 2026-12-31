@@ -49,7 +49,7 @@ def run(game,driver,dotnet,cxx,case):
             assert state['enabled'] is False and state['collected']>0,state
             assert all(e['result'] in ('configured','planted') for e in acks),acks
             assert len([e for e in acks if e['result']=='planted'])==1,acks
-            expect=[(0,10,56),(1,10,56),(0,10,56),(1,10,56),(0,10,63)] if case=='explicit' else [(1,10,63),(0,10,63)]
+            expect=[(0,10,56),(1,10,56),(0,10,56),(1,10,56),(0,10,63)] if case=='explicit' else [(1,10,63|(1<<16)|(1<<22)),(0,10,63)]
             assert [a for a,b,r in c.configs]==expect,c.configs
             assert all(r.get('ok') and r['result']=='configured' for a,b,r in c.configs)
             # Default/explicit collector starts from truly empty pickup set.

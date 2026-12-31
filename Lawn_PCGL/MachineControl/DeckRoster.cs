@@ -21,7 +21,7 @@ internal sealed class DeckRoster
     // Others are UNKNOWN rather than pretending the UI is a complete spawn table.
     private static readonly int[] KnownAbsenceTypes={0,2,3,4,5,6,7,8,11,12,14,15,16,17,18,20,21,22,23,32};
 
-    internal static string BuildState(System.Collections.Generic.IEnumerable<Zombie> entities)
+    internal static string BuildState(System.Collections.Generic.IEnumerable<Zombie> entities,bool sameBoardRepick=false)
     {
         var state=new char[TypeCount];Array.Fill(state,'?');
         foreach(int i in KnownAbsenceTypes)state[i]='0';
@@ -30,6 +30,10 @@ internal sealed class DeckRoster
         {
             if(++inspected>MaxPreviewObjects)return null;
             if(z==null)return null;
+            // Only the dedicated verified survival continuation may contain live
+            // previous-wave entities alongside a complete fresh street preview.
+            // Do not read their types or visibility; never report them as preview.
+            if(sameBoardRepick&&z.mFromWave>=0)continue;
             if(z.mDead){if(z.mFromWave==GameConstants.ZOMBIE_WAVE_CUTSCENE)return null;continue;}
             // A partially hidden/non-preview table does not justify any negative
             // inference. No hidden type is read or returned, even on failure.
@@ -54,11 +58,11 @@ internal sealed class DeckRoster
         a.mBoard is {mChallenge:not null,mCutScene:not null}&&
         a.mPlayerInfo!=null&&!a.mEasyPlantingCheat&&!a.mTodCheatKeys;
 
-    private bool Matches(LawnApp app,long token)=>Eligible(app)&&token>0&&token==serial&&
+    internal bool Matches(LawnApp app,long token)=>Eligible(app)&&token>0&&token==serial&&
         ReferenceEquals(ticketBoard,app.mBoard)&&ticketStage==app.mBoard.mChallenge.mSurvivalStage&&
         ticketLevel==app.mBoard.mLevel&&ticketMode==app.mGameMode;
 
-    internal object Request(LawnApp app,string command)
+    internal object Request(LawnApp app,string command,bool sameBoardRepick=false)
     {
         string[] a=command.Split(' ',StringSplitOptions.RemoveEmptyEntries);
         if(a.Length==3&&a[0]=="deckroster"&&a[1]=="verify"&&
@@ -109,7 +113,7 @@ internal sealed class DeckRoster
             chooser.mChooseState!=SeedChooserState.Normal||!chooser.mMouseVisible||chooser.mDisabled||
             app.GetDialogCount()!=0)
             return Protocol.Error("roster-not-ready");
-        string state=BuildState(b.mZombies);
+        string state=BuildState(b.mZombies,sameBoardRepick);
         if(state==null)return Protocol.Error("roster-unavailable");
         if(serial==long.MaxValue)return Protocol.Error("roster-ticket-exhausted");
         ticketBoard=b;ticketStage=b.mChallenge.mSurvivalStage;ticketLevel=b.mLevel;ticketMode=app.mGameMode;

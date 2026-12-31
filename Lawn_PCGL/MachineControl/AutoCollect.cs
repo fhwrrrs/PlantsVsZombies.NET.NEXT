@@ -11,19 +11,20 @@ namespace Lawn.MachineControl;
 internal sealed class AutoCollect
 {
     internal const int DefaultInterval=10, DefaultMask=63, MaxInterval=3000;
-    private const int MaxReceipts=32, MaxAttemptsPerScan=8;
+    internal const int OrdinaryMask=DefaultMask|(1<<16)|(1<<22);
+    private const int MaxReceipts=32;
     internal bool Enabled {get;private set;}
     private int interval=DefaultInterval,mask=DefaultMask;
     private Board board;
-    private int lastChecked=-1,lastScan=-1,nextIndex;
+    private int lastChecked=-1;
     private long attempted,collected,skippedBusy,scans;
-    private readonly long[] counts=new long[6];
+    private readonly long[] counts=new long[23];
     private readonly Queue<Receipt> receipts=new();
     private Receipt last;
     private sealed record Receipt(long sequence,long epoch,int tick,int id,int type,string kind,float x,float y,string result);
 
     internal static bool Valid(int enabled,int interval,int mask) =>
-        enabled is 0 or 1 && interval is >=1 and <=MaxInterval && mask is >=0 and <=DefaultMask;
+        enabled is 0 or 1 && interval is >=1 and <=MaxInterval && mask>=0 && (mask&~OrdinaryMask)==0;
 
     internal static bool Parse(string[] a,out int enabled,out int interval,out int mask)
     {
@@ -44,18 +45,24 @@ internal sealed class AutoCollect
         ok=true,enabled=a?.Enabled??false,interval=a?.interval??DefaultInterval,mask=a?.mask??DefaultMask,
         attempted=a?.attempted??0L,collected=a?.collected??0L,scans=a?.scans??0L,skippedBusy=a?.skippedBusy??0L,
         byType=new {silver=a?.counts[0]??0L,gold=a?.counts[1]??0L,diamond=a?.counts[2]??0L,
-            sun=a?.counts[3]??0L,smallSun=a?.counts[4]??0L,largeSun=a?.counts[5]??0L},
+            sun=a?.counts[3]??0L,smallSun=a?.counts[4]??0L,largeSun=a?.counts[5]??0L,plantPresent=a?.counts[16]??0L,chocolate=a?.counts[22]??0L},
         last=a?.last,receipts=a?.receipts.ToArray()??Array.Empty<Receipt>()
+    };
+
+    // AvZ type numbers are NOT NEXT's CoinType enum ordinals.
+    internal static int OriginalType(CoinType type)=>type switch {
+        CoinType.PresentPlant=>17,CoinType.Chocolate=>23,
+        >=CoinType.Silver and <=CoinType.Largesun=>(int)type,_=>0
     };
 
     internal static bool Eligible(Coin c,int kinds)
     {
         if(c==null||c.mDead||!c.mVisible||c.mIsBeingCollected)return false;
-        int type=(int)c.mType;
-        return type is >=1 and <=6 && (kinds&(1<<(type-1)))!=0;
+        int type=OriginalType(c.mType);
+        return type>0 && (kinds&(1<<(type-1)))!=0;
     }
 
-    internal void Step(LawnApp app,long epoch,int tick,bool active,bool scriptedInput,Func<LawnApp,Coin,string> click)
+    internal void Step(LawnApp app,long epoch,int tick,bool active,bool scriptedInput,Func<LawnApp,Coin,string> click,Func<LawnApp,Board,Func<Coin,bool>> makeVisible=null)
     {
         // No per-tick scan, iterator, receipt or click when disabled/mask-zero.
         if(!Enabled||mask==0||!active||app==null)return;
@@ -63,11 +70,11 @@ internal sealed class AutoCollect
         if(b==null)return;
         if(!ReferenceEquals(board,b)||tick<lastChecked)
         {
-            board=b;lastChecked=lastScan=-1;nextIndex=0;
+            board=b;lastChecked=-1;
         }
         if(lastChecked==tick)return;
         lastChecked=tick;
-        if(lastScan>=0&&(long)tick-lastScan<interval)return;
+        if(tick%interval!=0)return;
 
         var wm=app.mWidgetManager;
         if(scriptedInput||app.mTodCheatKeys||b.mCursorObject==null||b.mCursorObject.mCursorType!=CursorType.Normal||
@@ -75,35 +82,26 @@ internal sealed class AutoCollect
             wm.mLastInputUpdateCnt==wm.mUpdateCnt)
         {skippedBusy++;return;}
 
-        scans++;lastScan=tick;
-        int count=b.mCoins.Count;
-        if(count==0){nextIndex=0;return;}
-        // Round-robin when an overlap prevents ordinary identity-checked clicks.
-        // At most one actual click per tick; bounded failed hit tests avoid
-        // pathological pickup piles starving the game thread.
-        int start=nextIndex%count,tries=0;
-        for(int i=0;i<count;i++)
+        scans++;
+        if(b.mCoins.Count==0)return;
+        var canSee=makeVisible?.Invoke(app,b);
+        Coin candidate=null;
+        foreach(var c in b.mCoins)
         {
-            int index=(start+i)%count;
-            Coin c=b.mCoins[index];
-            if(!Eligible(c,mask))continue;
-            float x=c.mPosX,y=c.mPosY;
-            float cx=(x+c.mWidth/2f)*Constants.S,cy=(y+c.mHeight/2f)*Constants.S;
+            if(!Eligible(c,mask)||(canSee!=null&&!canSee(c)))continue;
+            float cx=(c.mPosX+c.mWidth/2f)*Constants.S,cy=(c.mPosY+c.mHeight/2f)*Constants.S;
             if(!float.IsFinite(cx)||!float.IsFinite(cy)||cx<0||cy<0||cx>=b.mWidth||cy>=b.mHeight)continue;
-
-            int id=c.ControlId,type=(int)c.mType;
-            attempted++;tries++;
-            string result=click(app,c);
-            var receipt=new Receipt(attempted,epoch,tick,id,type,c.mType.ToString(),x,y,result);
-            receipts.Enqueue(receipt);if(receipts.Count>MaxReceipts)receipts.Dequeue();
-            if(result=="collected")
-            {
-                collected++;counts[type-1]++;last=receipt;
-            }
-            nextIndex=(index+1)%count;
-            // Even unconfirmed native click may have acted: do not click again.
-            if(result!="occluded"||tries>=MaxAttemptsPerScan)return;
+            candidate=c;
+            if(OriginalType(c.mType) is >=4 and <=6)break;
         }
+        if(candidate==null||candidate.mPosX<0||candidate.mPosY<70)return;
+        int type=OriginalType(candidate.mType);float x=candidate.mPosX,y=candidate.mPosY;
+        int id=candidate.ControlId;
+        attempted++;
+        string result=click(app,candidate);
+        var receipt=new Receipt(attempted,epoch,tick,id,type,candidate.mType.ToString(),x,y,result);
+        receipts.Enqueue(receipt);if(receipts.Count>MaxReceipts)receipts.Dequeue();
+        if(result=="collected"){collected++;counts[type-1]++;last=receipt;}
     }
 }
 #endif

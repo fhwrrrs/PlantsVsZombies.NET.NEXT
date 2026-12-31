@@ -76,6 +76,12 @@ class Program {
    A(roofResult.GetProperty("ok").GetBoolean()&&roofResult.GetProperty("types").GetString()[20]=='1');
    long rt=roofResult.GetProperty("ticket").GetInt64();roof.mGameMode=GameMode.SurvivalEndlessStage3;
    A(!J(roofApi.Request(roof,"deckroster action "+rt+" deckstate")).GetProperty("ok").GetBoolean());
+   var fresh=new Zombie{mZombieType=2};var old=new Zombie{mZombieType=32,mFromWave=19,mVisible=false};
+   var mixed=new[]{fresh,old};A(DeckRoster.BuildState(mixed)==null);
+   A(DeckRoster.BuildState(mixed,true)==DeckRoster.BuildState(new[]{fresh}));
+   A(DeckRoster.BuildState(new[]{old},true)==null);
+   A(DeckRoster.BuildState(new[]{new Zombie{mZombieType=2,mVisible=false},old},true)==null);
+   A(DeckRoster.BuildState(new[]{new Zombie{mZombieType=2,mDead=true},old},true)==null);
    A(DeckRoster.BuildState(Array.Empty<Zombie>())==null);
    A(DeckRoster.BuildState(new[]{new Zombie{mZombieType=-1}})==null);
    Console.WriteLine("PASS native-preview projection contract; unknown, occlusion, provenance binding and read-only scope");

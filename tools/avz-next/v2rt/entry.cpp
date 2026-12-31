@@ -81,6 +81,15 @@ Frame readFrame(const std::string& head){
         f.acks.push_back(std::move(a));
     }
     auto tail=line();
+    if(tail.starts_with("DROPS ")){
+        int ok,n;fields(tail,"DROPS",ok,n);require((ok==0||ok==1)&&n>=0&&n<=256&&(ok||n==0));
+        f.dropsAvailable=ok!=0;std::set<int> seen;
+        for(int i=0;i<n;i++){int id,type;float x,y;fields(line(),"D",id,type,x,y);
+            require(id>=0&&seen.insert(id).second&&((type>=1&&type<=6)||type==17||type==23)&&std::isfinite(x)&&std::isfinite(y));
+            f.items.emplace_back(id,type,x,y,f.epoch,f.tick);
+        }
+        tail=line();
+    }
     if(tail.starts_with("ITEMS ")){
         int available,count;fields(tail,"ITEMS",available,count);
         require((available==0||available==1)&&count>=0&&count<=108&&(!count||available)&&(!available||!hidden)&&(!available||fogObservations));
@@ -505,6 +514,7 @@ Frame readFrame(const std::string& head){
             require(full&&full->first-80*(i%9+1)==*origin);
         }
         f.originalLawnOffset=origin;
+        for(auto& i:f.items)i=i.WithOriginalLawnOffset(*origin);
         std::vector<APlant> plants;plants.reserve(f.plants.size());
         for(const auto& plant:f.plants)plants.emplace_back(plant.WithOriginalLawnOffset(*origin));
         f.plants.swap(plants);
@@ -621,7 +631,7 @@ int main(){
         const bool legacyExact=legacyExactRequested&&std::string(legacyExactRequested)=="1";
         if(legacyExact&&(!roster||!chooser||natural||privateAvzProfile()||privateScenarioProfile()||privateExactRosterProfile()))
             throw std::runtime_error("legacy exact roster requires separate roster-only chooser");
-#ifndef PVZNEXT_LEGACY_LIVE_EXACT_ROSTER_PORT
+#if !defined(PVZNEXT_LEGACY_LIVE_EXACT_ROSTER_PORT) && !defined(PVZNEXT_AVZ2_LIVE_EXACT_ROSTER_PORT)
         if(legacyExact)throw std::runtime_error("worker was not built for legacy exact roster");
 #endif
         AvZNext::Detail::liveExactRosterEnabled=legacyExact;
@@ -672,6 +682,7 @@ int main(){
                !((code>=48&&code<=57)||(code>=65&&code<=90)))throw std::logic_error("invalid host reload cancellation profile");
             r.reloadCancelExpected=code;
         }
+        if(const char* d=std::getenv("PVZ_AVZ2_COLLECT_ORDINARY");d&&std::string_view(d)=="1")r.collectorMask=63|(1<<16)|(1<<22);
         if(activeScript)r.firstActiveScript=startScript;
         else startScript();
         if(r.reloadCancelExpected!=r.reloadCancelKey)throw std::logic_error("script did not declare approved reload cancellation key");
@@ -711,10 +722,15 @@ int main(){
         if(legacyExact){
             const auto& base=AvZNext::Detail::liveExactBase;
             const auto& waves=AvZNext::Detail::liveExactWaves;
-            if(!base)std::cout<<"LEGACYEXACT 0\n";
+            if(!base&&waves.empty())std::cout<<"LEGACYEXACT 0\n";
             else{
+#ifdef PVZNEXT_AVZ2_LIVE_EXACT_ROSTER_PORT
+                std::cout<<"V2EXACT 1 "<<(base?base->size():0);
+#else
+                if(!base)throw std::logic_error("legacy exact declaration missing base");
                 std::cout<<"LEGACYEXACT 1 "<<static_cast<int>(AvZNext::Detail::exactPreserveFlagBungees)<<' '<<base->size();
-                for(int t:*base)std::cout<<' '<<t;
+#endif
+                if(base)for(int t:*base)std::cout<<' '<<t;
                 std::cout<<' '<<waves.size();
                 for(const auto& [w,raw]:waves){std::cout<<' '<<w<<' '<<raw.size();for(int t:raw)std::cout<<' '<<t;}
                 std::cout<<'\n';
@@ -730,6 +746,7 @@ int main(){
         if(const char* pg=std::getenv("PVZ_AVZ2_PLANT_GEOMETRY");pg&&std::string(pg)=="1")std::cout<<"PGEOM 1\n";
         if(const char* pp=std::getenv("PVZ_AVZ2_PLANT_POSITION");pp&&std::string(pp)=="1")std::cout<<"PPOS 1\n";
         if(const char* gc=std::getenv("PVZ_AVZ2_GRID_CENTERS");gc&&std::string(gc)=="1")std::cout<<"GCENTERS 1\n";
+        if(const char* d=std::getenv("PVZ_AVZ2_VISIBLE_ITEMS");d&&std::string_view(d)=="1")std::cout<<"DROPS 1\n";
         if(originalLawnProfile()){
             const char* gc=std::getenv("PVZ_AVZ2_GRID_CENTERS");
             require(gc&&std::string_view(gc)=="1");std::cout<<"ORIGINALCOORDS 1\n";

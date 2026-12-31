@@ -214,6 +214,11 @@ public:
     const std::vector<AGrid>& GetList(){if(auto_)sync();return list_;}
     const std::vector<AGrid>& GetList() const{if(auto_)throw std::logic_error("automatic cannon list not captured yet");return list_;}
     void SetSequentialMode(SequentialMode m){if(m!=TIME&&m!=SPACE&&m!=PRIORITY)throw std::invalid_argument("invalid cannon sequence mode");mode_=m;next_=0;}
+    // 220630 changes the mode without rewinding the current sequence.
+    void SetLegacyCycleMode(SequentialMode m){
+        if(m!=TIME&&m!=SPACE)throw std::invalid_argument("invalid historical cannon mode");
+        mode_=m;
+    }
     void SetNext(int n){if(mode_==PRIORITY||auto_||n<1||static_cast<std::size_t>(n)>list_.size())throw std::invalid_argument("invalid next cannon");next_=static_cast<std::size_t>(n-1);}
     void SetNext(int row,int col){SetNext(static_cast<int>(find({row,col}))+1);}
     void Skip(int n){if(mode_==PRIORITY||auto_||list_.empty())throw std::logic_error("cyclic cannon list required");long long k=(static_cast<long long>(next_)+n)%static_cast<long long>(list_.size());if(k<0)k+=list_.size();next_=static_cast<std::size_t>(k);}

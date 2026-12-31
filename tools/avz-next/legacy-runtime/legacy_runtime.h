@@ -188,7 +188,51 @@ inline void Card(const std::vector<NamedLegacyCard>& names){
     std::vector<ACardName> mapped;for(const auto& c:names)mapped.push_back({DeckLegacyName(c.name),c.row,c.col});
     Card(mapped);
 }
-inline void Shovel(int row,int col,bool pumpkin=false){Port::dispatch([=]{AShovel(row,col,pumpkin);});}
+// Combat frame views; slot/index queries are zero-based, Card takes a one-based slot.
+inline int GetSeedIndex(int type,bool imitator=false){
+    if(type<0||type>48||(imitator&&type>=40))return -1;
+    return AGetSeedIndex(type,imitator);
+}
+inline int GetCardIndex(PlantType type){return AGetCardIndex(type);}
+namespace Port {
+// 220630 excludes exactly lily/pumpkin/pot, not coffee as in later AvZ2.
+inline bool support220630(int type){return type==16||type==30||type==33;}
+template<class F>void visitPlants(const std::vector<Grid>& cells,F&& visit){
+    auto& rt=AvZNext::Detail::r();rt.requireFrame();auto& f=*rt.current;
+    if(!f.originalFullPlantView){
+        if(f.originalPlantLookup){for(auto g:cells)AvZNext::Detail::requireOriginalPlantLookupCell(f,g.row,g.col);}
+        else if(f.main.EnemiesHidden()||f.main.Scene()==3)throw std::logic_error("incomplete plant observation: request authorized original plant lookup");
+    }
+    const auto& plants=f.ScriptPlants();
+    if(f.originalPlantLookup&&!f.originalFullPlantView){
+        for(auto i:f.originalPlantOrder)visit(static_cast<int>(i),plants.at(i));
+    }else{
+        for(std::size_t i=0;i<plants.size();++i)visit(static_cast<int>(i),plants[i]);
+    }
+}
+}
+inline int GetPlantIndex(int row,int col,int type=-1){
+    int result=-1;Port::visitPlants({{row,col}},[&](int i,const APlant& p){
+        if(result!=-1||p.Row()+1!=row||p.Col()+1!=col)return;
+        if(type==p.Type()||(type==-1&&!Port::support220630(p.Type())))result=i;
+        else if(!Port::support220630(type)&&!Port::support220630(p.Type()))result=-2;
+    });return result;
+}
+inline std::vector<int> GetPlantIndices(const std::vector<Grid>& cells,int type){
+    std::vector<int> out(cells.size(),-1);if(cells.empty())return out;
+    Port::visitPlants(cells,[&](int i,const APlant& p){
+        int value=type==p.Type()?i:!Port::support220630(type)&&!Port::support220630(p.Type())?-2:-1;
+        if(value!=-1)for(std::size_t j=0;j<cells.size();++j)if(p.Row()+1==cells[j].row&&p.Col()+1==cells[j].col)out[j]=value;
+    });return out;
+}
+inline void GetPlantIndices(const std::vector<Grid>& cells,int type,std::vector<int>& out){out=GetPlantIndices(cells,type);}
+inline bool IsZombieExist(int type=-1,int row=-1){return AIsZombieExist(type,row);}
+inline void CardNotInQueue(int slot,int row,float col){ACard(slot,row,static_cast<float>(Port::plantColumn(col)));}
+inline void CardNotInQueue(int slot,const std::vector<Position>& cells){ACard(slot,cardCells(cells));}
+struct ShovelPosition{int row;float col;bool pumpkin=false;};
+inline void ShovelNotInQueue(int row,float col,bool pumpkin=false){AShovel(row,Port::plantColumn(col),pumpkin);}
+inline void Shovel(int row,float col,bool pumpkin=false){int grid=Port::plantColumn(col);Port::dispatch([=]{AShovel(row,grid,pumpkin);});}
+inline void Shovel(const std::vector<ShovelPosition>& cells){for(auto g:cells)Shovel(g.row,g.col,g.pumpkin);}
 inline void Ice3(int delay){Port::dispatch([delay]{AIce3(delay);});}
 class PaoOperator{
     std::shared_ptr<ACobManager> manager_=std::make_shared<ACobManager>();
@@ -206,6 +250,29 @@ private:
 public:
     PaoOperator(const PaoOperator&)=delete;
     PaoOperator& operator=(const PaoOperator&)=delete;
+    enum SequentialMode{SPACE=0,TIME=1}; // original numerical values, not ACobManager's values
+    struct PaoDrop{int pao_row,pao_col,drop_row;float drop_col;};
+    void setSequentialMode(int mode){
+        if(mode!=SPACE&&mode!=TIME)throw std::invalid_argument("expected AvZ1 SPACE or TIME");
+        Port::dispatch([m=manager_,mode]{m->SetLegacyCycleMode(mode==SPACE?ACobManager::SPACE:ACobManager::TIME);});
+    }
+    void setNextPao(int n){Port::dispatch([m=manager_,n]{(void)m->GetList();m->SetNext(n);});}
+    void setNextPao(int row,int col){Port::dispatch([m=manager_,row,col]{(void)m->GetList();m->SetNext(row,col);});}
+    void skipPao(int n){Port::dispatch([m=manager_,n]{(void)m->GetList();m->Skip(n);});}
+    static void rawPao(int row,int col,int targetRow,float targetCol){
+        auto aim=Port::target(targetCol);
+        Port::dispatch([=]{
+            auto& rt=AvZNext::Detail::r();rt.requireFrame();
+            if(!rt.current->cobReadyAvailable)throw std::logic_error("rawPao requires --cobs");
+            auto* p=AvZNext::Detail::PublicPlantPtr(row,col,ACOB_CANNON);
+            if(!p||p->ObservedCobReady()!=true||rt.cobReserved({row,col})){
+                Port::recordCobResult(-1,"rawPao");return;
+            }
+            ACobManager::RawFire(row,col,targetRow,aim);
+        });
+    }
+    static void rawPao(const std::vector<PaoDrop>& shots){for(auto s:shots)rawPao(s.pao_row,s.pao_col,s.drop_row,s.drop_col);}
+    static void plantPao(int row,int col){Port::dispatch([=]{ACobManager::Plant(row,col);});}
     // Callback captures retain the specific manager instance without borrowing this.
     void resetPaoList(const std::vector<Grid>& cells){Port::dispatch([manager=manager_,cells]{manager->SetList(cells);});}
     void autoGetPaoList(){Port::dispatch([manager=manager_]{manager->AutoGetList();});}
@@ -223,20 +290,57 @@ class IceFiller{
     std::shared_ptr<AIceFiller> filler_=std::make_shared<AIceFiller>();
 public:
     void start(const std::vector<Grid>& cells){
-        if(!Port::cursor){Port::registration();filler_->Start(cells);}
+        if(!Port::live()&&!Port::cursor){Port::registration();filler_->Start(cells);}
         else Port::dispatch([filler=filler_,cells]{filler->Start(cells);});
     }
     void coffee(){Port::dispatch([filler=filler_]{filler->Coffee();});}
     void pause(){Port::dispatch([filler=filler_]{filler->Pause();});}
+    void goOn(){Port::dispatch([f=filler_]{f->GoOn();});}
+    void stop(){Port::dispatch([f=filler_]{f->Stop();});}
+    int getStatus()const{return filler_->IsStopped()?0:filler_->IsPaused()?1:2;}
+    void resetFillList(const std::vector<Grid>& cells){Port::dispatch([f=filler_,cells]{f->SetList(cells);});}
+    void resetIceSeedList(const std::vector<int>& seeds){Port::dispatch([f=filler_,seeds]{f->SetIceSeedList(seeds);});}
 };
 inline IceFiller ice_filler;
 class PlantFixer{
     std::shared_ptr<APlantFixer> fixer_=std::make_shared<APlantFixer>();
+    std::shared_ptr<int> type_=std::make_shared<int>(-1);
+    static std::vector<Grid> visibleList(int type){
+        auto& rt=AvZNext::Detail::r();rt.requireFrame();std::vector<Grid> out;
+        for(const auto& p:rt.current->plants)if(p.Type()==type)out.push_back({p.Row()+1,p.Col()+1});
+        return out;
+    }
 public:
-    void start(int type,const std::vector<Grid>& cells={},int hp=150){Port::dispatch([fixer=fixer_,type,cells,hp]{fixer->Start(type,cells,hp);});}
+    void start(int type,const std::vector<Grid>& cells={},int hp=150){Port::dispatch([fixer=fixer_,kind=type_,type,cells,hp]{
+        auto list=cells.empty()?visibleList(type):cells;
+        fixer->Start(type,list,hp);fixer->SetList(list);*kind=type;
+    });}
+    void pause(){Port::dispatch([f=fixer_]{f->Pause();});}
+    void goOn(){Port::dispatch([f=fixer_]{f->GoOn();});}
+    void stop(){Port::dispatch([f=fixer_]{f->Stop();});}
+    int getStatus()const{return fixer_->IsStopped()?0:fixer_->IsPaused()?1:2;}
+    void autoGetFixList(){Port::dispatch([f=fixer_,kind=type_]{if(*kind<0)throw std::logic_error("start fixer before scanning");f->SetList(visibleList(*kind));});}
+    void resetFixList(const std::vector<Grid>& cells){Port::dispatch([f=fixer_,cells]{f->SetList(cells);});}
+    void isUseCoffee(bool use){Port::dispatch([f=fixer_,use]{f->SetIsUseCoffee(use);});}
     void resetFixHp(int hp){Port::dispatch([fixer=fixer_,hp]{fixer->SetHp(hp);});}
 };
 inline PlantFixer plant_fixer;
+// Only the historical global collector represents the one collector owned by the ordinary host.
+enum TickStatus{STOPPED=0,PAUSED=1,RUNNING=2};
+class ItemCollector{
+    ItemCollector()=default;
+public:
+    ItemCollector(const ItemCollector&)=delete;
+    ItemCollector& operator=(const ItemCollector&)=delete;
+    static ItemCollector& Instance(){static ItemCollector instance;return instance;}
+    void start(){Port::dispatch([]{aItemCollector.Start();});}
+    void stop(){Port::dispatch([]{aItemCollector.Stop();});}
+    void pause(){Port::dispatch([]{aItemCollector.Pause();});}
+    void goOn(){Port::dispatch([]{aItemCollector.GoOn();});}
+    void setInterval(int cs){Port::dispatch([cs]{aItemCollector.SetInterval(cs);});}
+    int getStatus()const{return aItemCollector.IsStopped()?STOPPED:aItemCollector.IsPaused()?PAUSED:RUNNING;}
+};
+inline ItemCollector& item_collector=ItemCollector::Instance();
 // Scoped to the registered native key event only. No cursor fallback or global mouse reading.
 inline int MouseRow(){return AMouseRow();}
 inline float MouseCol(){return AMouseCol();}

@@ -90,11 +90,11 @@ class Frames:
 
 class Worker:
     """Strict ASCII record protocol. stdout is not a shell and cannot choose its destination."""
-    def __init__(self,path,preview_roster=False,select_cards=False,grid_cooldown=False,*,zombie_state=False,zombie_geometry=False,plant_reject=False,entity_health=False,fight_hooks=False,active_script=False,cobs=False,cob_cooldown=False,cob_repair=False,natural_roster_port=False,legacy_exact_roster=False,plant_geometry=False,reload_metadata=False,plant_position=False,grid_centers=False,script_hud=False,seed_cost=False,seed_base=False,script_pace=False,plant_effects=False,cob_state=False,file_log_dir=None,cob_countdown=False,survival_round=False,allow_deck_fill=False,board_keys=False,board_mouse=False,worker_hooks=False,script_notices=False,menu_start=None,menu_return=False,card_proof=False,confirmed_card=False,private_avz=False,private_history=False,private_maid=False,private_entities=False,private_scenario=None,private_roster=None,private_wavelength=None,private_exact_roster=None,reload_cancel_key=None,original_lawn_coordinates=False,original_lawn_hud=False,original_full_zombies=False,original_full_grid=False,original_plant_lookup=False,original_zombie_extras=False,held_removal=False,original_full_plants=False,original_private_startup_sun=False,original_ash_timing=False,original_private_exit_observation=False):
+    def __init__(self,path,preview_roster=False,select_cards=False,grid_cooldown=False,*,collect_ordinary=False,visible_items=False,zombie_state=False,zombie_geometry=False,plant_reject=False,entity_health=False,fight_hooks=False,active_script=False,cobs=False,cob_cooldown=False,cob_repair=False,natural_roster_port=False,legacy_exact_roster=False,plant_geometry=False,reload_metadata=False,plant_position=False,grid_centers=False,script_hud=False,seed_cost=False,seed_base=False,script_pace=False,plant_effects=False,cob_state=False,file_log_dir=None,cob_countdown=False,survival_round=False,allow_deck_fill=False,board_keys=False,board_mouse=False,worker_hooks=False,script_notices=False,menu_start=None,menu_return=False,card_proof=False,confirmed_card=False,private_avz=False,private_history=False,private_maid=False,private_entities=False,private_scenario=None,private_roster=None,private_wavelength=None,private_exact_roster=None,reload_cancel_key=None,original_lawn_coordinates=False,original_lawn_hud=False,original_full_zombies=False,original_full_grid=False,original_plant_lookup=False,original_zombie_extras=False,held_removal=False,original_full_plants=False,original_private_startup_sun=False,original_ash_timing=False,original_private_exit_observation=False):
         exe=pathlib.Path(path).resolve(strict=True)
         if not exe.is_file():raise ValueError("trusted script executable required")
         env=dict(os.environ,PVZ_AVZ2_PLACE_ITEMS="1",PVZ_AVZ2_SEED_CD="1",PVZ_AVZ2_ZOMBIE_DETAIL="1")
-        for key,value in (("PVZ_AVZ2_WORKER_HOOKS","1" if worker_hooks else None),("PVZ_AVZ2_NOTICES","1" if script_notices else None),
+        for key,value in (("PVZ_AVZ2_COLLECT_ORDINARY","1" if collect_ordinary else None),("PVZ_AVZ2_VISIBLE_ITEMS","1" if visible_items else None),("PVZ_AVZ2_WORKER_HOOKS","1" if worker_hooks else None),("PVZ_AVZ2_NOTICES","1" if script_notices else None),
                           ("PVZ_AVZ2_MENU_START",str(menu_start) if menu_start is not None else None),("PVZ_AVZ2_MENU_RETURN","1" if menu_return else None)):
             env.pop(key,None)
             if value is not None:env[key]=value
@@ -568,7 +568,7 @@ def _original_hud_map(raw,f):
     return (_int(raw["boardX"],-4096,4096),_int(raw["boardY"],-4096,4096),scale("boardScale",.1,4),
             _int(raw["canvasWidth"],1,8192),_int(raw["canvasHeight"],1,8192),w,h,scale("screenScale",.01,16),
             _int(raw["screenX"],0,w),_int(raw["screenY"],0,h))
-def _encode(f,acks,place_items=False,seed_cd=False,zombie_detail=False,grid_cooldown=False,*,zombie_state=False,zombie_geometry=False,plant_reject=False,entity_health=False,cobs=False,cob_cooldown=False,cob_repair=False,plant_geometry=False,plant_position=False,grid_centers=False,seed_cost=False,seed_base=False,effect_rows=None,cob_state=False,cob_countdown=False,round_value=None,key_codes=None,key_mouse=None,card_proofs=None,private_wave=None,private_entities=None,original_hud_map=None,original_full_grid=None,original_zombie_extras=None,original_plant_details=None):
+def _encode(f,acks,place_items=False,seed_cd=False,zombie_detail=False,grid_cooldown=False,*,visible_items=False,zombie_state=False,zombie_geometry=False,plant_reject=False,entity_health=False,cobs=False,cob_cooldown=False,cob_repair=False,plant_geometry=False,plant_position=False,grid_centers=False,seed_cost=False,seed_base=False,effect_rows=None,cob_state=False,cob_countdown=False,round_value=None,key_codes=None,key_mouse=None,card_proofs=None,private_wave=None,private_entities=None,original_hud_map=None,original_full_grid=None,original_zombie_extras=None,original_plant_details=None):
     anchor=f.get("waveStart");lead=f.get("confirmedNextWaveIn")
     a=_int(anchor if anchor is not None else -1,-1,2**31-1)
     l=_int(lead if lead is not None else -1,-1,2**31-1)
@@ -587,6 +587,15 @@ def _encode(f,acks,place_items=False,seed_cd=False,zombie_detail=False,grid_cool
     for rid,result,tick in acks:
         if not isinstance(result,str) or not result.isascii() or not result.replace("-","").replace(":","").isalnum() or len(result)>64:raise ValueError("unexpected receipt")
         yield f"R {rid} {result} {_int(tick,-1,2**31-1)}"
+    if visible_items:
+        table=f.get("ordinaryDrops"); rows=table.get("rows") if isinstance(table,dict) else None
+        if not isinstance(rows,list) or len(rows)>256 or type(table.get("available"))!=bool or (not table["available"] and rows):raise ValueError("invalid visible drops")
+        yield f"DROPS {int(table['available'])} {len(rows)}"
+        ids=set()
+        for v in rows:
+            i=_int(v["id"],0,2**31-1);typ=_int(v["type"],1,23);x=v["x"];y=v["y"]
+            if i in ids or typ not in (1,2,3,4,5,6,17,23) or any(type(n) not in (float,int) or not math.isfinite(n) or abs(n)>10000 for n in (x,y)):raise ValueError("invalid visible drop")
+            ids.add(i);yield f"D {i} {typ} {x:.9g} {y:.9g}"
     if place_items and "placeItems" in f:
         available,items=_place_items(f)
         yield "ITEMS %d %d"%(int(available),len(items))
@@ -825,7 +834,8 @@ def _operation(line,last):
         if len(args)>=3:n.append(_value(args[2],0,48 if len(args)==4 else 47))
         if len(args)==4:n.append(_value(args[3],0,2**31-1))
     elif op=="collectcfg" and len(args)==3:
-        n=[_value(args[0],0,1),_value(args[1],1,3000),_value(args[2],0,63)]
+        n=[_value(args[0],0,1),_value(args[1],1,3000),_value(args[2],0,63|(1<<16)|(1<<22))]
+        if n[2]&~(63|(1<<16)|(1<<22)):raise ValueError("special drop denied")
     else:raise ValueError("unsupported native command")
     return rid,op,n
 
@@ -1075,7 +1085,7 @@ def _return_native_menu(ask,deadline,wait,report):
         time.sleep(.05)
     return "human-confirmation-pending"
 
-def _held_card_result(ask,epoch,tick,argv):
+def _held_card_result(ask,epoch,tick,argv,*,want_view=False):
     """Never retry ambiguous clicks. Only a terminal same-native-tick ACK counts.
     The additional held-tick checks guard game pause/departure/timeout.
     """
@@ -1084,7 +1094,7 @@ def _held_card_result(ask,epoch,tick,argv):
         if state.get("held") is not True or state.get("epoch")!=epoch or state.get("tick")!=tick:
             raise RuntimeError("confirmed card native held tick lost")
     held()
-    r=_ok(ask("sync","nowop",epoch,tick,"card",*argv))
+    r=_ok(ask("sync","cardview" if want_view else "nowop",epoch,tick,"card",*argv))
     gid=_int(r.get("id"),1,2**63-1)
     if r.get("epoch")!=epoch or r.get("scheduledTick")!=tick or r.get("result")!="queued":
         raise RuntimeError("confirmed card dispatch is not bound to native tick")
@@ -1095,6 +1105,15 @@ def _held_card_result(ask,epoch,tick,argv):
             not all(c.isascii() and (c.isalnum() or c in ":-") for c in value)):
         raise RuntimeError("confirmed card native terminal acknowledgement missing or invalid")
     held()
+    if want_view:
+        if "plantView" not in r:raise RuntimeError("native card view missing")
+        p=r["plantView"]
+        if p is None:return gid,value,None
+        if value!="planted" or type(p) is not dict or set(p)!={"id","type","row","col","hp","asleep"}:
+            raise ValueError("unexpected native card view")
+        if type(p["asleep"]) is not bool or (_int(p["row"],1,6),_int(p["col"],1,9))!=tuple(argv[1:]):
+            raise ValueError("native card view target mismatch")
+        return gid,value,(_int(p["id"],0,2**31-1),_int(p["type"],0,48),p["row"],p["col"],_int(p["hp"],1,2**31-1),int(p["asleep"]))
     return gid,value
 
 def _held_remove_state(ask,epoch,tick):
@@ -1138,7 +1157,48 @@ def _held_remove_target(ask,epoch,tick,row,col,priorities):
         raise RuntimeError("native held removal target outside requested priority")
     return "target",typ,identity
 
-def _legacy_roster_plan(line):
+def _avz2_roster_plan(line,before):
+    # From independent AvZ2 261220 implementation, not AvZ1's unconditional
+    # bungees or older wave-relative out-of-bounds flag writes.
+    fields=line.split()
+    if fields[:2]!=["V2EXACT","1"]:raise ValueError("unsupported AvZ2 roster version")
+    pos=2
+    legal={0,2,3,4,5,6,7,8,11,12,14,15,16,17,18,20,21,22,23,32}
+    def number(lo,hi):
+        nonlocal pos
+        if pos>=len(fields):raise ValueError("truncated AvZ2 roster")
+        v=_value(fields[pos],lo,hi);pos+=1;return v
+    def types(lo):
+        ts=[number(0,32) for _ in range(number(lo,50))]
+        if any(t not in legal for t in ts):raise ValueError("unsupported AvZ2 roster type")
+        return ts
+    base=types(0);changes={}
+    for _ in range(number(0,20)):
+        w=number(1,20)
+        if w in changes:raise ValueError("duplicate wire override")
+        changes[w]=types(1)
+    if pos!=len(fields) or (not base and not changes) or (base and 0 not in base):
+        raise ValueError("invalid AvZ2 roster declaration")
+    if base:
+        cycle=[t for t in base if t!=20]
+        rows=[[cycle[(w*50+j)%len(cycle)] for j in range(50)] for w in range(20)]
+        for w in (10,20):
+            rows[w-1][0]=1
+            if 20 in base:rows[w-1][1:5]=[20]*4
+        allowed="".join("1" if t in base else "0" for t in range(33))
+    else:
+        if before is None:raise ValueError("wave-only declaration requires native chooser roster")
+        rows=[row[:] for row in before["rows"]];allowed=before["allowed"]
+    for w,ts in changes.items():
+        flag=w in (10,20)
+        rows[w-1]=([1] if flag else [])+[ts[j%len(ts)] for j in range(50-int(flag))]
+    import hashlib
+    digest=hashlib.sha256(bytes(t+1 for row in rows for t in row)).hexdigest()
+    return dict(raw={0:base,**changes},base=base,changes=changes,rows=rows,sha256=digest,
+                allowed=allowed,preserve=False,rule=2)
+
+def _legacy_roster_plan(line,before=None):
+    if line.startswith("V2EXACT "):return _avz2_roster_plan(line,before)
     # Worker wire carries raw source lists, not a host supplied guessed roster.
     fields=line.split()
     if fields==["LEGACYEXACT","0"]:return None
@@ -1209,8 +1269,8 @@ def _await_legacy_roster_chooser(ask,deadline,poll_interval):
         return now,native
     raise TimeoutError("legacy roster native chooser did not settle within 30 seconds")
 
-def _configure_legacy_roster(ask,line,start,before,report):
-    intent=_legacy_roster_plan(line)
+def _configure_legacy_roster(ask,line,start,before,report,*,bound_ticket=None,budget=1):
+    intent=_legacy_roster_plan(line,before)
     now=_fight_state(ask)
     if now.get("phase")!="chooser" or now.get("active") or any(now[k]!=start[k] for k in ("boardSession","epoch","tick","round")):
         raise RuntimeError("legacy roster chooser changed during worker registration")
@@ -1219,8 +1279,9 @@ def _configure_legacy_roster(ask,line,start,before,report):
         report(dict(kind="legacy-exact-roster",declared=False,nativeRosterUnchanged=True,sha256=before["sha256"],rows=before["rows"]))
         return None
     base,changes,preserve=intent["base"],intent["changes"],intent["preserve"]
-    args=[int(preserve),len(base),*base,len(changes),*[v for w,ts in sorted(changes.items()) for v in (w,len(ts),*ts)]]
-    native=_ok(ask("avz-legacy-exact-roster-config",start["epoch"],start["tick"],start["round"],*args))
+    args=[intent.get("rule",int(preserve)),len(base),*base,len(changes),*[v for w,ts in sorted(changes.items()) for v in (w,len(ts),*ts)]]
+    cmd=("avz-legacy-exact-roster-config",) if bound_ticket is None else ("avz-legacy-exact-roster-config-bound",start["boardSession"],bound_ticket,budget)
+    native=_ok(ask(*cmd,start["epoch"],start["tick"],start["round"],*args))
     if native.get("profile")!="legacy-avz-exact-roster-v1" or any(native.get(k)!=start[k] for k in ("epoch","tick","round")) or native.get("configured") is not True or native.get("poisoned") is not False or native.get("rows")!=intent["rows"] or native.get("allowed")!=intent["allowed"] or native.get("sha256")!=intent["sha256"] or native.get("preserveFlagBungees") is not preserve:
         raise RuntimeError("native exact roster differs from declared historical 1000-slot plan")
     after=_fight_state(ask)
@@ -1232,7 +1293,7 @@ def _configure_legacy_roster(ask,line,start,before,report):
     report(dict(kind="legacy-exact-roster",declared=True,sourceDeclaration=intent["raw"],round=start["round"],preserveFlagBungees=preserve,sha256=intent["sha256"],rows=intent["rows"],native=readback))
     return intent
 
-def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,trace=None,preview_roster=False,select_cards=False,grid_cooldown=False,*,zombie_state=False,zombie_geometry=False,plant_reject=False,entity_health=False,fight_hooks=False,active_script=False,cobs=False,cob_cooldown=False,cob_repair=False,exact_sync=False,natural_roster_port=False,legacy_exact_roster=False,plant_geometry=False,reload_metadata=False,plant_position=False,grid_centers=False,script_hud=False,seed_cost=False,seed_base=False,script_pace=False,plant_effects=False,cob_impacts=False,deck_warning_wait=0,cob_state=False,file_log_root=None,cob_countdown=False,survival_round=False,allow_deck_fill=False,board_keys=False,board_mouse=False,worker_hooks=False,script_notices=False,menu_start=None,menu_return=False,menu_wait=0,card_proof=False,confirmed_card=False,private_avz=False,private_history=None,private_maid=False,private_entities=False,private_scenario=None,private_roster=None,private_wavelength=None,private_exact_roster=None,reload_cancel_key=None,original_lawn_coordinates=False,original_lawn_hud=False,original_full_zombies=False,original_full_grid=False,original_plant_lookup=False,original_zombie_extras=False,held_removal=False,original_full_plants=False,original_private_startup_sun=False,original_ash_effects=False,original_ash_timing=False,original_private_exit_observation=False,recording_pace_1x=False,background=False):
+def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,trace=None,preview_roster=False,select_cards=False,grid_cooldown=False,*,visible_items=False,zombie_state=False,zombie_geometry=False,plant_reject=False,entity_health=False,fight_hooks=False,active_script=False,cobs=False,cob_cooldown=False,cob_repair=False,exact_sync=False,natural_roster_port=False,legacy_exact_roster=False,plant_geometry=False,reload_metadata=False,plant_position=False,grid_centers=False,script_hud=False,seed_cost=False,seed_base=False,script_pace=False,plant_effects=False,cob_impacts=False,deck_warning_wait=0,cob_state=False,file_log_root=None,cob_countdown=False,survival_round=False,allow_deck_fill=False,board_keys=False,board_mouse=False,worker_hooks=False,script_notices=False,menu_start=None,menu_return=False,menu_wait=0,card_proof=False,confirmed_card=False,private_avz=False,private_history=None,private_maid=False,private_entities=False,private_scenario=None,private_roster=None,private_wavelength=None,private_exact_roster=None,reload_cancel_key=None,original_lawn_coordinates=False,original_lawn_hud=False,original_full_zombies=False,original_full_grid=False,original_plant_lookup=False,original_zombie_extras=False,held_removal=False,original_full_plants=False,original_private_startup_sun=False,original_ash_effects=False,original_ash_timing=False,original_private_exit_observation=False,recording_pace_1x=False,background=False,_legacy_bound=0,_legacy_expected=None):
     if type(background) is not bool or (background and (not exact_sync or private_avz)):
         raise ValueError("background mode requires ordinary exact sync, never a private profile")
     if type(legacy_exact_roster) is not bool or (legacy_exact_roster and (not (background and exact_sync and preview_roster and select_cards and fight_hooks) or natural_roster_port or private_avz or private_scenario is not None or private_exact_roster is not None or private_roster is not None or private_wavelength is not None or active_script)):
@@ -1307,6 +1368,7 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
         if owned.get("profile")!="background-owned-v1" or owned.get("enabled") is not True or owned.get("revoked") is not False:
             raise RuntimeError("game is not an explicitly background-authorized ordinary process")
         if owned.get("claimed") is not True:
+            if _legacy_expected is not None:raise RuntimeError("legacy reload lost original owner")
             claim=_ok(ask("background","claim"))
             if claim.get("result")!="owned" or claim.get("profile")!="background-owned-v1":
                 raise RuntimeError("native background ownership not acquired")
@@ -1453,6 +1515,8 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
     if plant_effects and "events.plant-effects" not in cap.get("capabilities",[]):raise RuntimeError("native actual plant effect observation unavailable")
     if cob_impacts and "events.cob-impacts" not in cap.get("capabilities",[]):raise RuntimeError("native actual cannon impact observation unavailable")
     collector_supported="autocollect" in cap.get("capabilities",[])
+    extended_collector="autocollect.ordinary-drops" in cap.get("capabilities",[])
+    if visible_items and "frame.ordinary-drops" not in cap.get("capabilities",[]):raise RuntimeError("game lacks visible ordinary drop support")
     collector_configured=False
     if seed_base and "frame.seed-base-recharge" not in cap.get("capabilities",[]):raise RuntimeError("native selected seed definition recharge unavailable")
     if seed_cost and "frame.seed-cost" not in cap.get("capabilities",[]):raise RuntimeError("native selected price projection unavailable")
@@ -1490,6 +1554,10 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
         # Bind the final settled native chooser ticket before sending preview to
         # the worker. This is read-only; prior unready tickets are not reused.
         roster,ticket=_preview_roster(ask,poll_interval)
+        legacy_ticket=ticket
+        if _legacy_expected is not None:
+            if any(legacy_start[k]!=_legacy_expected[k] for k in ("boardSession","mode","round","epoch")) or ticket<=_legacy_expected["lastTicket"]:
+                raise RuntimeError("legacy reload expected fresh ticket on the natural next chooser")
         report(dict(kind="legacy-roster-ready",types=roster,ticket=ticket,round=legacy_start["round"],sha256=legacy_before["sha256"]))
     startup_sun=_private_startup_sun(ask,scenario_start) if original_private_startup_sun else None
     if startup_sun is not None:report(dict(kind="private-startup-sun",sun=startup_sun,boardSession=scenario_start["boardSession"],epoch=scenario_start["epoch"],tick=scenario_start["tick"]))
@@ -1501,7 +1569,7 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
         if not root.is_dir():raise ValueError("file-log root must be an existing directory")
         file_log_dir=pathlib.Path(tempfile.mkdtemp(prefix="avz-log-",dir=root))
         report(dict(kind="file-logs",directory=str(file_log_dir)))
-    if extension_count or fight_hooks or cobs or natural_roster_port or legacy_exact_roster or plant_geometry or script_hud or seed_cost or seed_base or script_pace or plant_effects or file_log_dir is not None or allow_deck_fill or board_keys or worker_hooks or script_notices or menu_start is not None or menu_return or card_proof or confirmed_card or private_avz:
+    if visible_items or extended_collector or extension_count or fight_hooks or cobs or natural_roster_port or legacy_exact_roster or plant_geometry or script_hud or seed_cost or seed_base or script_pace or plant_effects or file_log_dir is not None or allow_deck_fill or board_keys or worker_hooks or script_notices or menu_start is not None or menu_return or card_proof or confirmed_card or private_avz:
         opts=dict(preview_roster=preview_roster,select_cards=select_cards,grid_cooldown=grid_cooldown,zombie_state=zombie_state,zombie_geometry=zombie_geometry,plant_reject=plant_reject,entity_health=entity_health)
         if fight_hooks:opts["fight_hooks"]=True
         if survival_round:opts["survival_round"]=True
@@ -1542,6 +1610,8 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
         if legacy_exact_roster:opts["legacy_exact_roster"]=True
         if plant_geometry:opts["plant_geometry"]=True
         if plant_position:opts["plant_position"]=True
+        if visible_items:opts["visible_items"]=True
+        if extended_collector:opts["collect_ordinary"]=True
         if grid_centers:opts["grid_centers"]=True
         if original_lawn_coordinates:opts["original_lawn_coordinates"]=True
         if original_lawn_hud:opts["original_lawn_hud"]=True
@@ -1577,7 +1647,7 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
         if legacy_exact_roster:
             declaration=worker.line(min(deadline,time.monotonic()+5))
             if declaration!="LEGACYEXACT 0" and not desired_deck:raise RuntimeError("declared legacy roster requires explicit native chooser deck")
-            intent=_configure_legacy_roster(ask,declaration,legacy_start,legacy_before,report)
+            intent=_configure_legacy_roster(ask,declaration,legacy_start,legacy_before,report,bound_ticket=(ticket if _legacy_bound else None),budget=_legacy_bound or 1)
             if intent is not None:
                 old_ticket=ticket
                 roster,ticket=_preview_roster(ask,poll_interval)
@@ -1598,6 +1668,7 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
         if plant_geometry and worker.line(min(deadline,time.monotonic()+5))!="PGEOM 1":raise RuntimeError("native C++ plant geometry unavailable")
         if plant_position and worker.line(min(deadline,time.monotonic()+5))!="PPOS 1":raise RuntimeError("C++ plant position unavailable")
         if grid_centers and worker.line(min(deadline,time.monotonic()+5))!="GCENTERS 1":raise RuntimeError("C++ grid centers unavailable")
+        if visible_items and worker.line(min(deadline,time.monotonic()+5))!="DROPS 1":raise RuntimeError("worker lacks visible ordinary drop support")
         if original_lawn_coordinates and worker.line(min(deadline,time.monotonic()+5))!="ORIGINALCOORDS 1":raise RuntimeError("C++ original lawn coordinate profile unavailable")
         if original_lawn_hud and worker.line(min(deadline,time.monotonic()+5))!="ORIGINALHUD 1":raise RuntimeError("C++ original lawn HUD map unavailable")
         if script_hud:
@@ -1612,6 +1683,7 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
         def result(**values):
             if file_log_dir is not None:values["fileLogDirectory"]=str(file_log_dir)
             if reload_metadata:values.update(reloadMode=reload_mode,initialFight=initial_fight)
+            if _legacy_bound:values.update(legacyChooser={k:legacy_start[k] for k in ("boardSession","epoch","tick","round","mode")},legacyTicketBefore=legacy_ticket,legacyTicketAfter=ticket)
             if reload_cancel_key is not None:values["reloadCancelled"]=reload_cancelled
             return values
         if active_script and worker.line(min(deadline,time.monotonic()+5))!="ACTIVE 1":
@@ -1716,6 +1788,7 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
             if cob_cooldown or seed_cost or seed_base or cob_state:frame_command+="-cobs"
             if plant_geometry:frame_command+="-pg"
             if grid_centers:frame_command+="-gc"
+            if visible_items:frame_command+="-drops"
             if wavelength_intent:
                 reply=ask("avz-debug-wavelength-frame",frame_command,old["epoch"],old["tick"]) if old else ask("avz-debug-wavelength-frame",frame_command)
             elif scenario_start is not None and private_scenario&2:
@@ -1762,6 +1835,8 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
                 initial_fight=_fight_state(ask)
                 if not initial_fight["active"] or initial_fight["boardSession"] is None or initial_fight["epoch"]!=f["epoch"] or initial_fight["tick"]<f["tick"]:
                     raise RuntimeError("first active frame is not bound to the native fight")
+                if _legacy_bound and any(initial_fight[k]!=legacy_start[k] for k in ("boardSession","round","mode")):
+                    raise RuntimeError("legacy fight does not belong to the committed chooser")
                 if survival_round and initial_fight["tick"]!=f["tick"]:raise RuntimeError("survival round not bound to held native tick")
                 report(dict(kind="fight-enter",native=initial_fight))
             if preview_roster and old is None:
@@ -1907,7 +1982,7 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
                 hud_map=_original_hud_map(native_hud,f)
                 if reported_hud_map!=hud_map:
                     reported_hud_map=hud_map;report(dict(kind="original-lawn-hud-map",native=native_hud))
-            end=min(deadline,time.monotonic()+5);records=list(_encode(f,eligible,extended,seed_cd,details,grid_cooldown,zombie_state=states,zombie_geometry=zombie_geometry,plant_reject=plant_reject,entity_health=entity_health,cobs=cobs,cob_cooldown=cob_cooldown,cob_repair=cob_repair,plant_geometry=plant_geometry,plant_position=plant_position,grid_centers=grid_centers,seed_cost=seed_cost,seed_base=seed_base,effect_rows=effect_rows,cob_state=cob_state,cob_countdown=cob_countdown,round_value=(initial_fight["round"] if initial_fight["survival"] else -1) if survival_round else None,key_codes=key_codes,key_mouse=key_mouse,card_proofs=card_proofs,private_wave=private_wave,private_entities=entity_rows,original_hud_map=hud_map,original_full_grid=full_grid,original_zombie_extras=zombie_extras,original_plant_details=plant_details))
+            end=min(deadline,time.monotonic()+5);records=list(_encode(f,eligible,extended,seed_cd,details,grid_cooldown,visible_items=visible_items,zombie_state=states,zombie_geometry=zombie_geometry,plant_reject=plant_reject,entity_health=entity_health,cobs=cobs,cob_cooldown=cob_cooldown,cob_repair=cob_repair,plant_geometry=plant_geometry,plant_position=plant_position,grid_centers=grid_centers,seed_cost=seed_cost,seed_base=seed_base,effect_rows=effect_rows,cob_state=cob_state,cob_countdown=cob_countdown,round_value=(initial_fight["round"] if initial_fight["survival"] else -1) if survival_round else None,key_codes=key_codes,key_mouse=key_mouse,card_proofs=card_proofs,private_wave=private_wave,private_entities=entity_rows,original_hud_map=hud_map,original_full_grid=full_grid,original_zombie_extras=zombie_extras,original_plant_details=plant_details))
             worker.send(records,end)
             report(dict(kind="input-wire",records=records if not private_avz else [r for r in records if not r.startswith(("PW ","PRIVATEWAVE ","PRIVATEENTITY ","PE ","PZ ","PZH ","PZD ","PRIVATEGRID ","PGCEN ","PRIVATEZEXTRAS ","PZX ","PRIVATEPLANTS ","PPD "))]))
             batch=[];prefix_rows=[];hud_batch=[];pace_update=None;want_menu=False;seen_ops=0;removal_prefix_failed=False
@@ -2087,7 +2162,7 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
                     report(dict(kind="held-removal",tick=f["tick"],row=row,col=col,status=status,type=typ,identity=identity,requestId=rid if status=="dispatched" else None,result=v if status=="dispatched" else None))
                     worker.send([f"SYNC_REMOVE_RESULT {rid} {f['tick']} {status} {typ} {identity} {v}"],end)
                     continue
-                if line.startswith("SYNC_CARD "):
+                if line.startswith(("SYNC_CARD ","SYNC_PLANT ")):
                     if not confirmed_card or seen_ops>=16 or len(batch)+len(pending)>=64:
                         raise ValueError("confirmed card disabled or frame capacity")
                     words=line.split()
@@ -2095,11 +2170,20 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
                     rid,op,argv=_operation("OP "+words[1]+" card "+" ".join(words[2:]),last)
                     last=rid;seen_ops+=1
                     flush_before_confirmed_card()
-                    gid,value=_held_card_result(ask,f["epoch"],f["tick"],argv)
+                    plant_req=words[0]=="SYNC_PLANT"
+                    if plant_req:
+                        gid,value,view=_held_card_result(ask,f["epoch"],f["tick"],argv,want_view=True)
+                        if view is not None:
+                            raw=argv[0]
+                            if raw>=101:raw=next((s["type"] for s in f["seeds"] if s["slot"]==raw-100),-1)
+                            if view[1]!=(48 if raw>=48 else raw):raise RuntimeError("native confirmed plant type mismatch")
+                        payload=" ".join(map(str,view)) if view is not None else "none"
+                        report(dict(kind="confirmed-plant",rid=rid,tick=f["tick"],row=argv[1],col=argv[2],result=value,plant=view))
+                    else:gid,value=_held_card_result(ask,f["epoch"],f["tick"],argv)
                     issued+=1;receipt_count+=1
                     report(dict(kind="confirmed-card",rid=rid,gameId=gid,args=argv,tick=f["tick"],result=value,heldTick=True))
                     report(dict(kind="ack",rid=rid,gameId=gid,op="confirmed-card",result=value,observedTick=f["tick"]))
-                    worker.send([f"SYNC_CARD_RESULT {rid} {f['tick']} {value}"],end)
+                    worker.send([f"SYNC_PLANT_RESULT {rid} {f['tick']} {value} {payload}" if plant_req else f"SYNC_CARD_RESULT {rid} {f['tick']} {value}"],end)
                     continue
                 if line.startswith("HUD "):
                     if not script_hud or len(hud_batch)>=16:raise ValueError("HUD disabled or frame capacity")
@@ -2129,7 +2213,7 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
             if len(configs)>1:raise ValueError("multiple collector configurations for one observed frame")
             def configure(rid,args):
                 nonlocal collector_configured,issued,receipt_count
-                if not collector_supported:raise RuntimeError("game lacks requested automatic collection support")
+                if not collector_supported or (args[2]&~63 and not extended_collector):raise RuntimeError("game lacks requested automatic collection support")
                 r=_ok(ask("autocollect","config",*args))
                 if r.get("result")!="configured" or (r.get("enabled"),r.get("interval"),r.get("mask"))!=tuple(args):
                     raise RuntimeError(r)
@@ -2180,7 +2264,7 @@ def run_live(client,trusted_exe,timeout=180,poll_interval=.025,max_frames=10000,
                     err=r.get("error","game-rejected");acks.append((rid,err,-1));receipt_count+=1
                     report(dict(kind="ack",rid=rid,op=op,result=err,observedTick=-1))
             if configs and configs[0][1][0]==1:configure(*configs[0])
-            elif not collector_configured and collector_supported:configure(None,[1,10,63])
+            elif not collector_configured and collector_supported:configure(None,[1,10,(63|(1<<16)|(1<<22)) if extended_collector else 63])
             if exact_sync:
                 if script_pace:
                     if pace_update is not None:
@@ -2260,23 +2344,32 @@ def run_reloading(client,trusted_exe,timeout=180,poll_interval=.025,max_rounds=2
         if t<=0:raise TimeoutError("finite reload observation deadline")
         return t
     def ask(*args):return client.ask(*args,timeout=min(60,remaining()))
+    legacy=options.get("legacy_exact_roster",False)
     runs=[];expected=None
     for index in range(max_rounds):
         if before_round:before_round(index,expected)
-        summary=run_live(client,trusted_exe,remaining(),poll_interval,reload_metadata=True,**options)
+        scope={"_legacy_bound":max_rounds,"_legacy_expected":expected} if legacy else {}
+        summary=run_live(client,trusted_exe,remaining(),poll_interval,reload_metadata=True,**scope,**options)
         initial=summary["initialFight"];mode=summary["reloadMode"]
         if initial is None:raise RuntimeError("reload worker did not enter a native fight")
         if expected is not None and (initial["boardSession"],initial["round"])!=(expected["boardSession"],expected["round"]):
             raise RuntimeError("worker entered an unexpected board or round")
         runs.append(summary)
+        if legacy and mode==2 and not summary.get("reloadCancelled") and summary.get("fightExit") not in ("lost","survival-transition"):
+            return dict(runs=runs,stopped="worker-stopped-before-terminal")
         if mode==0 or summary.get("fightExit")=="lost" or index+1==max_rounds:break
+        if legacy:
+            if mode!=2:return dict(runs=runs,stopped="script-mode-not-same-board")
         departed=False
         while True:
             now=_fight_state(ask)
+            if legacy and now["boardSession"]!=initial["boardSession"]:raise RuntimeError("legacy reload board departed")
             decision=_reload_transition(initial,now,mode,departed)
             if decision=="lost":return dict(runs=runs,stopped="lost")
             if decision=="departed":departed=True
-            if decision=="ready":expected=now;break
+            if decision=="ready":
+                expected=dict(now,lastTicket=summary["legacyTicketAfter"]) if legacy else now
+                break
             time.sleep(min(.1,max(.01,poll_interval)))
     return dict(runs=runs,stopped="close-key" if runs[-1].get("reloadCancelled") else "lost" if runs[-1].get("fightExit")=="lost" else "script-mode-none" if runs[-1]["reloadMode"]==0 else "round-budget")
 
@@ -2291,7 +2384,7 @@ def main():
     p.add_argument("--deck-warning-wait",type=float,default=0,help="optional human UI warning wait during selection/Play, 0–300 seconds; never confirms automatically")
     p.add_argument("--select-cards",action="store_true",help="explicitly allow your AScript full deck to be selected through the same native chooser")
     p.add_argument("--card-proof",action="store_true",help="optional real visible identity proof on exact ordinary card ACK; no immediate pointer")
-    p.add_argument("--confirmed-card",action="store_true",help="explicit same-held-native-tick ordinary card terminal boolean ACK; no plant pointer")
+    p.add_argument("--confirmed-card",action="store_true",help="same-held-tick ordinary click ACK; ConfirmedPlant can borrow a proven visible new plant")
     p.add_argument("--menu-start",type=int,choices=range(16),help="click ordinary main-menu buttons for the explicitly selected mode; native dialogs always need human choice")
     p.add_argument("--menu-return",action="store_true",help="allow save-preserving native Leave Game confirmation request on script stop, never confirm")
     p.add_argument("--menu-wait",type=float,default=0,help="wait for human Leave Game choice, 0..300 seconds")
@@ -2305,6 +2398,7 @@ def main():
     p.add_argument("--zombie-state",action="store_true",help="query visible zombie-state and attack animation")
     p.add_argument("--zombie-geometry",action="store_true",help="query visible native horizontal zombie rectangles")
     p.add_argument("--script-hud",action="store_true",help="explicitly allow bounded native fight HUD drawing by trusted local script")
+    p.add_argument("--visible-items",action="store_true",help="observe current visible ordinary coin, sun, plant present and chocolate drops")
     p.add_argument("--grid-centers",action="store_true",help="request current native logical grid coordinates; implies plant geometry")
     p.add_argument("--original-lawn-coordinates",action="store_true",help="explicit original AvZ X-coordinate normalization; derives actual native origin from grid centers without changing native input or ordinary frame values")
     p.add_argument("--original-lawn-hud",action="store_true",help="explicit grid/world-to-HUD map; requires --original-lawn-coordinates --script-hud --exact-sync")
@@ -2341,7 +2435,7 @@ def main():
     if args.max_rounds is not None and (not args.fight_hooks or args.active_script or not 1<=args.max_rounds<=20):p.error("--max-rounds 1..20 requires --fight-hooks, not --active-script")
     if args.allow_natural_roster_port and (not args.preview_roster or not args.select_cards):p.error("natural roster port requires --preview-roster --select-cards")
     if args.record and args.script_hud:p.error("HUD display is not replay-recorded")
-    if args.record and (args.plant_geometry or args.plant_position or args.grid_centers or args.original_lawn_coordinates or args.original_lawn_hud):p.error("plant geometry recording is not yet supported")
+    if args.record and (args.visible_items or args.plant_geometry or args.plant_position or args.grid_centers or args.original_lawn_coordinates or args.original_lawn_hud):p.error("plant geometry recording is not yet supported")
     if args.record and args.exact_sync:p.error("exact synchronous tick recording not supported")
     if args.cob_repair and not args.cob_cooldown:p.error("--cob-repair requires --cob-cooldown")
     if args.cob_cooldown and not args.cobs:p.error("--cob-cooldown requires --cobs")
@@ -2371,7 +2465,7 @@ def main():
     if not 0<=args.deck_warning_wait<=300 or (args.deck_warning_wait and not args.select_cards):p.error("--deck-warning-wait requires --select-cards; max 300 seconds")
     if args.record and args.preview_roster:p.error("preview startup is not yet supported by offline recordings")
     if args.legacy_exact_roster:
-        if not (args.background and args.exact_sync and args.preview_roster and args.select_cards and args.fight_hooks) or args.allow_natural_roster_port or args.active_script or args.record or args.max_rounds is not None:p.error("legacy exact roster requires a single explicit roster-only background survival round")
+        if not (args.background and args.exact_sync and args.preview_roster and args.select_cards and args.fight_hooks) or args.allow_natural_roster_port or args.active_script or args.record or (args.max_rounds is not None and not 1<=args.max_rounds<=20):p.error("legacy exact roster requires a single explicit roster-only background survival round or explicit --max-rounds 1..20")
         if pathlib.Path(args.saves).exists():p.error("legacy exact roster requires fresh isolated --saves storage")
     game=pathlib.Path(args.game).resolve(strict=True)
     recorder=None
@@ -2383,7 +2477,7 @@ def main():
         c=Client([str(game),"-machine-control=stdio-v2-background-legacy-roster" if args.legacy_exact_roster else "-machine-control=stdio-v2-background" if args.background else "-machine-control=stdio-v2","-storage="+str(pathlib.Path(args.saves).resolve())],cwd=game.parent,version=2)
         runner=run_reloading if args.max_rounds is not None else run_live
         reload_options={"max_rounds":args.max_rounds} if args.max_rounds is not None else {}
-        stats=runner(c,args.trusted_script,args.timeout,args.poll,**reload_options,max_frames=args.max_frames,trace=recorder,preview_roster=args.preview_roster,select_cards=args.select_cards,grid_cooldown=args.grid_cooldown,zombie_state=args.zombie_state,zombie_geometry=args.zombie_geometry,plant_reject=args.plant_reject,entity_health=args.entity_health,fight_hooks=args.fight_hooks,active_script=args.active_script,cobs=args.cobs,cob_cooldown=args.cob_cooldown,cob_repair=args.cob_repair,exact_sync=args.exact_sync,natural_roster_port=args.allow_natural_roster_port,legacy_exact_roster=args.legacy_exact_roster,plant_geometry=args.plant_geometry,plant_position=args.plant_position,grid_centers=args.grid_centers,script_hud=args.script_hud,seed_cost=args.seed_cost,seed_base=args.seed_base,script_pace=args.script_pace,plant_effects=args.plant_effects,cob_impacts=args.cob_impacts,deck_warning_wait=args.deck_warning_wait,cob_state=args.cob_state,file_log_root=args.file_log_root,cob_countdown=args.cob_countdown,survival_round=args.survival_round,allow_deck_fill=args.allow_deck_fill,board_keys=args.board_keys,board_mouse=args.board_mouse,reload_cancel_key=reload_cancel_key,worker_hooks=args.worker_start_hooks,script_notices=args.script_notices,menu_start=args.menu_start,menu_return=args.menu_return,menu_wait=args.menu_wait,card_proof=args.card_proof,confirmed_card=args.confirmed_card,original_lawn_coordinates=args.original_lawn_coordinates,original_lawn_hud=args.original_lawn_hud,background=args.background);success=True
+        stats=runner(c,args.trusted_script,args.timeout,args.poll,**reload_options,max_frames=args.max_frames,trace=recorder,preview_roster=args.preview_roster,select_cards=args.select_cards,grid_cooldown=args.grid_cooldown,zombie_state=args.zombie_state,zombie_geometry=args.zombie_geometry,plant_reject=args.plant_reject,entity_health=args.entity_health,fight_hooks=args.fight_hooks,active_script=args.active_script,cobs=args.cobs,cob_cooldown=args.cob_cooldown,cob_repair=args.cob_repair,exact_sync=args.exact_sync,natural_roster_port=args.allow_natural_roster_port,legacy_exact_roster=args.legacy_exact_roster,plant_geometry=args.plant_geometry,plant_position=args.plant_position,visible_items=args.visible_items,grid_centers=args.grid_centers,script_hud=args.script_hud,seed_cost=args.seed_cost,seed_base=args.seed_base,script_pace=args.script_pace,plant_effects=args.plant_effects,cob_impacts=args.cob_impacts,deck_warning_wait=args.deck_warning_wait,cob_state=args.cob_state,file_log_root=args.file_log_root,cob_countdown=args.cob_countdown,survival_round=args.survival_round,allow_deck_fill=args.allow_deck_fill,board_keys=args.board_keys,board_mouse=args.board_mouse,reload_cancel_key=reload_cancel_key,worker_hooks=args.worker_start_hooks,script_notices=args.script_notices,menu_start=args.menu_start,menu_return=args.menu_return,menu_wait=args.menu_wait,card_proof=args.card_proof,confirmed_card=args.confirmed_card,original_lawn_coordinates=args.original_lawn_coordinates,original_lawn_hud=args.original_lawn_hud,background=args.background);success=True
         print(stats)
     finally:
         try:

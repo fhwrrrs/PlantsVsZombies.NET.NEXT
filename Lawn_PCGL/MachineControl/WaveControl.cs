@@ -69,7 +69,7 @@ internal sealed class WaveControl
             "ice"=>Pairs(n,0),
             "coffee"=>n.Length==0,
             "coffeeid"=>n.Length==4&&Grid(n[0],n[1])&&n[2]<=47&&n[3]>=0,
-            "collectcfg"=>n.Length==3&&n[0] is 0 or 1&&n[1] is >=1 and <=3000&&n[2] is >=0 and <=63,
+            "collectcfg"=>n.Length==3&&n[0] is 0 or 1&&n[1] is >=1 and <=3000&&n[2]>=0&&(n[2]&~(63|(1<<16)|(1<<22)))==0,
             _=>false
         };
         return valid?new Op(a[first],n):null;
@@ -143,7 +143,7 @@ internal sealed class WaveControl
     // Valid only inside an explicitly held ordinary pre-update tick. Same
     // validation and native input dispatch as scheduled orders; no writes to
     // the play clock or private game state.
-    internal object ExactNow(string[] fields,Func<Card,string> apply,Func<Op,string> perform,Action attempt,Func<int?> proof=null)
+    internal object ExactNow(string[] fields,Func<Card,string> apply,Func<Op,string> perform,Action attempt,Func<int?> proof=null,Func<object> view=null)
     {
         if(!active||fields.Length<5||!long.TryParse(fields[2],NumberStyles.None,CultureInfo.InvariantCulture,out long e)||e!=epoch||
             !N(fields[3],out int n)||n!=tick)return Protocol.Error("sync-stale-observation");
@@ -155,6 +155,7 @@ internal sealed class WaveControl
         if(result=="waiting-for-ready"&&(op.Verb is "recover" or "rawrecover" or "boundrecover"))
         {order.Waiting=true;pending.Add(order);}
         else Finish(order,result);
+        if(view!=null)return new {ok=true,id=order.Id,epoch,scheduledTick=tick,result="queued",plantView=result=="planted"?view():null};
         if(proof!=null)return new {ok=true,id=order.Id,epoch,scheduledTick=tick,result="queued",plantIdentity=result=="planted"?proof():null};
         return new {ok=true,id=order.Id,epoch,scheduledTick=tick,result="queued"};
     }
@@ -202,7 +203,7 @@ internal sealed class WaveControl
     {
         var a=line.Split(' ',StringSplitOptions.RemoveEmptyEntries);
         if(a.Length==1&&a[0]=="capabilities")return new {ok=true,protocol=2,
-            capabilities=new[]{"snapshot.atomic","frame.visible.delta","frame.place-items","frame.seed-cd","frame.zombie-detail","frame.grid-cooldown","frame.zombie-state","frame.zombie-geometry","frame.plant-geometry","frame.plant-position","frame.grid-centers","frame.entity-health","frame.plant-reject","runtime.now","hud.native","hud.original-board-map","shovel.ordinary","shovel.visible-identity","events","card.real-time","card.alternatives","card.wave.nonnegative","wave.committed-lead","stage","plan.stage","plan.waveop","plan.rounds","deck","deck.roster-preview","deck.roster-select","cob","cob.raw-recover","cob.wave-raw","cob.tick-bound","cob.safe-shovel","cob.bound-list-recover","runtime.sync-tick","coffee.identity","frame.cob-ready","frame.cob-cooldown","frame.cob-state","frame.cob-state-countdown","frame.seed-cost","frame.seed-base-recharge","events.plant-effects","events.board-keys","events.board-key-mouse","menu.ordinary","card.visible-identity","events.cob-impacts","ice-fill","autocollect","ack"},
+            capabilities=new[]{"snapshot.atomic","frame.visible.delta","frame.place-items","frame.ordinary-drops","autocollect.ordinary-drops","frame.seed-cd","frame.zombie-detail","frame.grid-cooldown","frame.zombie-state","frame.zombie-geometry","frame.plant-geometry","frame.plant-position","frame.grid-centers","frame.entity-health","frame.plant-reject","runtime.now","hud.native","hud.original-board-map","shovel.ordinary","shovel.visible-identity","events","card.real-time","card.alternatives","card.wave.nonnegative","wave.committed-lead","stage","plan.stage","plan.waveop","plan.rounds","deck","deck.roster-preview","deck.roster-select","cob","cob.raw-recover","cob.wave-raw","cob.tick-bound","cob.safe-shovel","cob.bound-list-recover","runtime.sync-tick","coffee.identity","frame.cob-ready","frame.cob-cooldown","frame.cob-state","frame.cob-state-countdown","frame.seed-cost","frame.seed-base-recharge","events.plant-effects","events.board-keys","events.board-key-mouse","menu.ordinary","card.visible-identity","events.cob-impacts","ice-fill","autocollect","ack"},
             ordinaryOnly=true,maxPending=256,anchor="first-pre-update-after-observed-spawn"};
         if(a.Length==1&&a[0]=="snapshot")return new {ok=true,protocol=2,epoch,tick,active,wave,waveStart=anchor,
             confirmedNextWaveIn=lead,canStage=chooser,eventSequence=sequence,state=snapshot()};

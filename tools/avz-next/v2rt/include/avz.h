@@ -525,6 +525,17 @@ namespace APlaceItemType {
 inline constexpr int CRATER=2;
 inline constexpr int LADDER=3;
 }
+// Current-frame read-only observation; Id() is a NEXT object identity, not a native pool slot.
+class AItem {
+    int id_,type_;float x_,y_;long long epoch_;int tick_;
+    void current()const{if(!AvZNext::Detail::isCurrentObservation(epoch_,tick_))throw std::logic_error("stale item observation");}
+public:
+    AItem(int id,int type,float x,float y,long long epoch,int tick):id_(id),type_(type),x_(x),y_(y),epoch_(epoch),tick_(tick){}
+    AItem WithOriginalLawnOffset(int off)const{return AItem(id_,type_,x_-off,y_,epoch_,tick_);}
+    int Id()const{current();return id_;} int Type()const{current();return type_;}
+    float Abscissa()const{current();return x_;} float Ordinate()const{current();return y_;}
+    bool IsDisappeared()const{current();return false;} bool IsCollected()const{current();return false;}
+};
 class APlaceItem {
     int type_,row_,col_,value_;
 public:
@@ -807,6 +818,7 @@ struct Frame {
     std::optional<int> privateRefresh;
     std::vector<std::uint32_t> privateWavePlan;
     bool cobReadyAvailable=false,cobCooldownAvailable=false,cobStateAvailable=false,cobStateCountdownAvailable=false,seedCostAvailable=false,seedBaseAvailable=false;
+    bool dropsAvailable=false;std::vector<AItem> items;
     bool placeItemsAvailable=false;std::vector<APlaceItem> placeItems;
     std::map<int,std::string> plantReject;
     std::array<std::optional<ObservedGridCooldown>,54> gridCooldown{};
@@ -1029,7 +1041,11 @@ struct Runtime {
         if(stop||hudIssued>=16)throw std::runtime_error("script HUD frame limit or stopping");
         ++hudIssued;*out<<"HUD "<<record<<'\n';
     }
-    bool confirmedCard(int raw,int row,int col){
+    // Stable storage even for erroneous stale dereferences: every accessor checks
+    // the observation lease. Bound the process-lifetime arena before dispatch.
+    std::vector<std::unique_ptr<const APlant>> confirmedPlantViews;
+    bool confirmedCard(int raw,int row,int col,const APlant** view=nullptr){
+        if(view){*view=nullptr;if(confirmedPlantViews.size()>=4096)throw std::runtime_error("confirmed plant observation capacity");}
         requireFrame();
         if(!confirmedCardEnabled||plantEffectsEnabled||cardProofEnabled)
             throw std::logic_error("ConfirmedCard requires negotiated --confirmed-card --exact-sync, no card-proof/effect profile");
@@ -1039,20 +1055,41 @@ struct Runtime {
            !((raw>=0&&raw<=87)||(raw>=101&&raw<=110)))
             throw std::invalid_argument("invalid confirmed card grid or seed");
         const auto id=++serial;++issued;
-        *out<<"SYNC_CARD "<<id<<' '<<raw<<' '<<row<<' '<<col<<'\n'<<std::flush;
+        *out<<(view?"SYNC_PLANT ":"SYNC_CARD ")<<id<<' '<<raw<<' '<<row<<' '<<col<<'\n'<<std::flush;
         // Only the negotiated host can answer, after a terminal normal native
         // click ACK and held-tick verification. No local success prediction.
         std::string text,tag,result,extra;long long answerId;int tick;
-        if(!std::getline(std::cin,text)||text.size()>128)
+        if(!std::getline(std::cin,text)||text.size()>192)
             throw std::runtime_error("missing or oversized confirmed card response");
         std::istringstream reply(text);
-        if(!(reply>>tag>>answerId>>tick>>result)||reply>>extra||tag!="SYNC_CARD_RESULT"||
+        if(!(reply>>tag>>answerId>>tick>>result)||tag!=(view?"SYNC_PLANT_RESULT":"SYNC_CARD_RESULT")||
            answerId!=id||tick!=current->tick||result.empty()||result.size()>64||
            result=="queued"||result=="pending"||
            !std::all_of(result.begin(),result.end(),[](unsigned char c){
                return (c>='0'&&c<='9')||(c>='A'&&c<='Z')||(c>='a'&&c<='z')||c==':'||c=='-';})||
-           !receipts.emplace(id,Receipt{id,result,tick}).second)
+           result=="none")
             throw std::runtime_error("invalid/mismatched confirmed native card response");
+        std::optional<int> identity;
+        if(view){
+            std::string first;
+            if(!(reply>>first))throw std::runtime_error("missing confirmed plant declaration");
+            if(first!="none"){
+                int pid,type,pr,pc,hp,asleep;
+                std::istringstream token(first);
+                if(result!="planted"||!(token>>pid)||token>>extra||pid<0||
+                    !(reply>>type>>pr>>pc>>hp>>asleep)||type<0||type>48||pr!=row||pc!=col||
+                    hp<=0||(asleep!=0&&asleep!=1)||reply>>extra)
+                    throw std::runtime_error("invalid native confirmed plant view");
+                if(raw<101&&type!=(raw>=48?48:raw))throw std::runtime_error("confirmed plant type mismatch");
+                if(std::any_of(current->plants.begin(),current->plants.end(),[pid](const APlant& p){return p.Id()==pid;}))
+                    throw std::runtime_error("confirmed plant already present in pre-action frame");
+                auto p=APlant(pid,type,pr-1,pc-1,hp,asleep!=0).WithPrivateStamp(current->epoch,tick);
+                confirmedPlantViews.push_back(std::make_unique<const APlant>(p));
+                identity=pid;*view=confirmedPlantViews.back().get();
+            }
+        }
+        if(reply>>extra||!receipts.emplace(id,Receipt{id,result,tick,identity}).second)
+            throw std::runtime_error("invalid confirmed card trailer");
         while(receipts.size()>256)receipts.erase(receipts.begin());
         // A successful ordinary click may consume a transient card/plant.
         // This is exactly the terminal native result, not a pointer identity.
@@ -1545,8 +1582,37 @@ inline void RequirePrivateScenarioLimits(std::vector<PrivateWaveLimit> limits){
 }
 }
 
+// Portable startup declarations for AvZ2 (261220); deliberately independent
+// from the older AvZ1 fixed-table conventions. No live arbitrary table edits.
+#ifdef PVZNEXT_AVZ2_LIVE_EXACT_ROSTER_PORT
+#if defined(PVZNEXT_LEGACY_LIVE_EXACT_ROSTER_PORT) || defined(PVZ_NEXT_NATURAL_ROSTER_PORT)
+#error "choose one explicitly versioned roster implementation"
+#endif
+namespace AvZNext {
+inline void CheckV2RosterRegistration(const std::vector<int>& ts){
+    using namespace Detail;
+    if(!liveExactRosterEnabled||!previewRoster||r().started||r().runningCallback)
+        throw std::logic_error("AvZ2 exact roster requires approved empty startup chooser");
+    if(ts.empty()||ts.size()>50)throw std::invalid_argument("AvZ2 roster list must have 1..50 entries");
+    for(int t:ts)if(t<0||t>32||t==1||t==9||t==10||t==13||t==19||t==24||(t>=25&&t<=31))
+        throw std::invalid_argument("unsupported AvZ2 exact roster type for ordinary NEXT scenario");
+}
+}
+inline void ASetWaveZombies(int wave,const std::vector<int>& types){
+    AvZNext::CheckV2RosterRegistration(types);
+    if(wave<1||wave>20)throw std::out_of_range("AvZ2 wave outside 1..20");
+    AvZNext::Detail::liveExactWaves[wave]=types; // repeated declarations replace the same row
+}
+#endif
 inline void ASetZombies(const std::vector<int>& types,ASetZombieMode mode=ASetZombieMode::AVERAGE){
-#if defined(PVZNEXT_LEGACY_LIVE_EXACT_ROSTER_PORT)
+#if defined(PVZNEXT_AVZ2_LIVE_EXACT_ROSTER_PORT)
+    using namespace AvZNext::Detail;
+    AvZNext::CheckV2RosterRegistration(types);
+    if(mode!=ASetZombieMode::AVERAGE||std::find(types.begin(),types.end(),0)==types.end())
+        throw std::invalid_argument("AvZ2 exact base requires AVERAGE and normal zombie");
+    liveExactBase=types;liveExactWaves.clear(); // a later base rewrites all earlier rows
+    std::string allowed(33,'0');for(int t:types)allowed.at(static_cast<std::size_t>(t))='1';previewRoster=std::move(allowed);
+#elif defined(PVZNEXT_LEGACY_LIVE_EXACT_ROSTER_PORT)
 #ifndef PVZNEXT_LEGACY_PRESERVE_FLAG_BUNGEES
 #error "historical roster variant must be selected explicitly"
 #endif
@@ -1966,7 +2032,10 @@ template<class T> class AAliveFilter {
             if(!r.current->ScriptZombiesComplete())throw std::runtime_error("zombie observation unavailable in this scene");
             return r.current->ScriptZombies();
         }else if constexpr(std::same_as<T,ASeed>)return r.current->seeds;
-        else if constexpr(std::same_as<T,APlaceItem>){
+        else if constexpr(std::same_as<T,AItem>){
+            if(!r.current->dropsAvailable)throw std::runtime_error("ordinary drop observation unavailable (requires --visible-items)");
+            return r.current->items;
+        }else if constexpr(std::same_as<T,APlaceItem>){
             if(!r.current->placeItemsAvailable)throw std::runtime_error("place-item observation unavailable in this scene/frame");
             return r.current->placeItems;
         }else static_assert(std::same_as<T,APlant>||std::same_as<T,AZombie>||std::same_as<T,APlaceItem>||std::same_as<T,ASeed>,"observable entity kinds only");
@@ -2034,6 +2103,7 @@ template<class T> AAliveFilter(std::function<bool(T*)>)->AAliveFilter<T>;
 template<class T> AAliveFilter(bool(*)(T*))->AAliveFilter<T>;
 inline AAliveFilter<APlant> aAlivePlantFilter;
 inline AAliveFilter<AZombie> aAliveZombieFilter;
+inline AAliveFilter<AItem> aAliveItemFilter;
 inline AAliveFilter<APlaceItem> aAlivePlaceItemFilter;
 inline AAliveFilter<ASeed> aAliveSeedFilter;
 // Explicit NEXT exact native action scheduling. Only the action is queued;
@@ -2071,6 +2141,18 @@ inline bool ConfirmedCard(int slot,int row,float col){
     if(slot<1||slot>10||!std::isfinite(col)||std::trunc(col)!=col||col<1||col>9)
         throw std::invalid_argument("invalid confirmed seed slot or column");
     return Detail::r().confirmedCard(100+slot,row,static_cast<int>(col));
+}
+// Read-only same-frame public observation; not a native address or a mutable plant.
+inline const APlant* ConfirmedPlant(APlantType type,int row,float col){
+    int n=static_cast<int>(type);
+    if(!std::isfinite(col)||std::trunc(col)!=col||col<1||col>9||n==48||n<0||n>88)
+        throw std::invalid_argument("invalid confirmed plant or target");
+    const APlant* plant=nullptr;Detail::r().confirmedCard(n>=49?n-1:n,row,static_cast<int>(col),&plant);return plant;
+}
+inline const APlant* ConfirmedPlant(int slot,int row,float col){
+    if(slot<1||slot>10||!std::isfinite(col)||std::trunc(col)!=col||col<1||col>9)
+        throw std::invalid_argument("invalid confirmed plant slot or target");
+    const APlant* plant=nullptr;Detail::r().confirmedCard(100+slot,row,static_cast<int>(col),&plant);return plant;
 }
 inline long long RequestObservedCard(APlantType type,int row,float col){
     if(!Detail::r().cardProofEnabled)throw std::logic_error("RequestObservedCard requires --card-proof --exact-sync");
@@ -2303,7 +2385,7 @@ public:
         r().collectorInterval=interval;r().collectorDirty=true;
     }
     void SetTypeList(const std::vector<int>& types){
-        int mask=0;for(int t:types){if(t<1||t>6)throw std::invalid_argument("only ordinary currency/sun collector types 1..6");mask|=1<<(t-1);}
+        int mask=0;for(int t:types){if((t<1||t>6)&&t!=17&&t!=23)throw std::invalid_argument("only ordinary AvZ drops 1..6,17,23");mask|=1<<(t-1);}
         r().collectorMask=mask;r().collectorDirty=true;
     }
 };
