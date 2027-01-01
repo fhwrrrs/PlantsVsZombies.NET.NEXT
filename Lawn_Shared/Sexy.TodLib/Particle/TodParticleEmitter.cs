@@ -174,6 +174,21 @@ namespace Sexy.TodLib
                 }
             }
             UpdateSpawning();
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            // Original enabled mode finishes this emitter after its normal
+            // per-frame fields, particle updates and emission, not before.
+            if (GlobalStaticVars.gSexyAppBase is global::Lawn.LawnApp app &&
+                (app.mGameScene==global::Lawn.GameScenes.LevelIntro||app.mGameScene==global::Lawn.GameScenes.Playing) &&
+                app.mEffectSystem!=null && mParticleSystem!=null &&
+                mParticleSystem.mParticleHolder!=null &&
+                ReferenceEquals(mParticleSystem.mParticleHolder,app.mEffectSystem.mParticleHolder) &&
+                global::Lawn.MachineControl.GameBridge.PrivateAuthorPerformanceFlag(app.mBoard,16))
+            {
+                DeleteNonCrossFading();
+                mDead=true;
+                return;
+            }
+#endif
             if (flag)
             {
                 DeleteNonCrossFading();

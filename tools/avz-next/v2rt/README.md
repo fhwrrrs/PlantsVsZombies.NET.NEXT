@@ -352,3 +352,13 @@ same session cannot reclaim it. This mode is distinct from private replay and
 ordinary stdio-v2. OS activation at launch remains platform-controlled; a
 minimized/hidden window can advance only while the platform continues calling
 Update, not while its process is suspended. Stop using Ctrl+C or close the game.
+
+
+### 单张种植返回值：原生回执与只读植物
+
+原版 [AvZ 2.8.2 的 ACard 接口](https://github.com/vector-wlc/AsmVsZombies/blob/b964abcc83fffcaa55334a3253abb6781b02772f/inc/avz_card.h) 返回刚种下的游戏对象。NEXT 是外部进程，不能返回这个地址。转换器显式使用 `--adapt-observations` 时，可把 **三参数、单格** 的 `auto* p = ACard(ASUNFLOWER, 2, 3);`（含 `const auto*` 及整数卡槽）映射为 `AvZNext::ConfirmedPlant(...)`。运行 host 时同时启用 `--confirmed-card --exact-sync`；普通异步调用不变。
+
+- 只观察同一逻辑帧内正常种植动作之后唯一新增、且整格可见的植物；提供 `Id/Type/Row/Col/Hp/IsSleeping`，行列读取为零基。不是可写指针，旧场上实体、同格底座及其他层不作为结果。
+- `nullptr` 表示**无法返回新对象**：动作可能被拒绝，也可能动作成功但效果瞬时消耗、对象不可见或身份不唯一。通过 `AvZNext::Ack(AvZNext::LastRequestId())->result` 区分，**不要见空就重试**。连接、协议或持帧失效是错误，不报告成功。
+- 返回值只在当前帧使用；后续帧读取会报错。已有的本帧快照不被倒改。每个 worker 最多保留 4096 个已出借视图，到达上限时在下一次调用**发出动作前**报错。未覆盖原版候选格列表、批量、写字段及跨帧活指针。
+- 原生回归：`python tests/machine-control/AvZ2ConfirmedCard/live.py GAME_DIR MaintenanceSmoke.dll DOTNET plant`。同一入口省略最后的 `plant` 验证原有布尔映射。

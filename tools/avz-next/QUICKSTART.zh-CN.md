@@ -77,3 +77,25 @@ python tools/avz-next/temporal-strategy-port/temporal_convert.py "$qa/temporal" 
 
 
 普通游戏的模型无关 CLI（非训练、与 AvZ 模式互斥）：[中文文字控制台、菜单和 JSONL 用法](../live-ai/README.md)。
+
+### AvZ2 普通掉落物
+需要在策略里看当前掉落物时，给 v2rt/host.py 加 `--visible-items`，重新编译 C++ worker。用 `aAliveItemFilter` 或 `AAliveFilter<AItem>` 读取当帧的 `Type()/Abscissa()/Ordinate()/Id()/IsCollected()/IsDisappeared()`。Id 是 NEXT 对象标识，不是原版内存槽；对象或引用不可跨帧使用，不提供写入。只列可见且未收取的普通物，遮雾视野按保守范围过滤；数量超限时报不可用，不把截断列表当全量。
+默认每 10 游戏刻尝试一次，先取第一个阳光，没有则取最后一个候选物。可用 `aItemCollector.SetTypeList({1,2,3,4,5,6,17,23})`：依次为银币、金币、钻石、阳光、小阳光、大阳光、普通盆栽礼盒、普通巧克力。这是原版编号，不是 NEXT 枚举值。原版收集器不区分普通品和关卡奖励；此接口刻意不自动收取奖品、不推进界面。旧游戏未声明扩展时，默认只收前六种。普通金币日志中的“配置成功”不代表实际收取；以 `autocollect status` 的原生拾取回执核对。
+
+### 同盘跨轮：指定出怪和选卡一起重登
+
+默认只跑一轮。以 qrmd 的 PE 经典十二炮为例，沿用上面的正式入口与已审查的本地 worker，给 host 增加
+`--max-rounds 2 --board-keys --reload-cancel-key Q`，保留 `--fight-hooks --background --exact-sync --legacy-exact-roster --preview-roster --select-cards` 与策略本身所用接口。
+`--timeout` 覆盖**全部**轮次，不是每轮的期限。按正常速度、环境留足时间，例如两轮用 `--timeout 1500`。
+程序不自动建立阵型，使用专用测试存档、玩家正常进入支持的原生选卡。勿把私有场景开关跟普通模式混用。
+
+脚本自己必须声明 `MAIN_UI_OR_FIGHT_UI` 才会在同盘继续。可显式设 1–20 轮；第一次有效配置后不能扩大预算。
+每轮重新登记原来的十张卡及炮序，先读并验证原生计划，核对棋盘、轮次、时间和新选卡票据，每轮只允许一次写入；
+已有炮和植物、冷却、真实出怪和伤害仍属于同一棋盘。只有游戏走完第20波并自然进入下一次选卡才可再配置。
+退出游戏、掉线、失去输入所有权、错轮或过期票据都不应补发。切到别的窗口不等于失去所有权。Q 是对游戏本身的终止键，不监听其他应用中的按键。
+
+验收两轮应看到两次独立的 roster 原生回读、两次完整战斗/自然结束、同一 boardSession 的连续轮次，并在次轮结束后观测第三次选卡。
+`stopped=round-budget` 只是次数已用完，不能替代这条证据。普通无声明脚本不会被悄悄换怪。
+**默认行为：** 每次重登用新 C++ worker，自定义全局/static 变量不跨轮保留；qrmd 的 Script 每次自行重建卡组和炮序。不要把该策略的跨关结果外推到依赖全局计数器的任意脚本。
+
+可选：同盘跨轮需要普通 C++ 全局和函数 static 保持时，重新编译 worker 并加 `--persist-rounds`。只在自然结算后继续；原版裸指针不能跨帧读取。见[常驻模式用法、边界与协议回归](../../tests/machine-control/AvZPersistentRounds/README.zh-CN.md)。

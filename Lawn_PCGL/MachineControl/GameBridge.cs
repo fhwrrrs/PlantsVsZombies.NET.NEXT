@@ -31,7 +31,7 @@ internal sealed partial class GameBridge
     internal void ObserveBackgroundFocus(bool focused)
     {
         if(!backgroundMode||desktopUnfocused==!focused)return;
-        desktopUnfocused=!focused;keyEdges.Clear();
+        desktopUnfocused=!focused;keyEdges.Clear();pendingPress.Clear();
     }
     internal static bool ControlRun { get; private set; }
     private WaveControl waves;
@@ -41,6 +41,7 @@ internal sealed partial class GameBridge
     // Explicit legacy compatibility launch only. No arbitrary private mod,
     // debug state mutation, or protocol option can enable this capability.
     private PrivateRosterScenario legacyExactRoster;
+    private LegacyRosterScope<Board> legacyScope;
     private const string LegacyExactRosterProfile="legacy-avz-exact-roster-v1";
     private ScriptHud hud; // explicit script-only render overlay
     private AutoCollect autoCollect; // lazily created by an explicit v2 config
@@ -66,8 +67,20 @@ internal sealed partial class GameBridge
     private readonly record struct OriginalAshTarget(int Type,int Row,int Col,int Id,int Target,int Registered);
     private readonly Dictionary<int,OriginalAshTarget> originalAshTargets=new();
     private readonly HashSet<int> originalAshUsed=new();
+    // Only a real ordinary successful click in this held game can create this proof.
+    private readonly record struct FreshAshCard(int Type,int Row,int Col,int Id,int Tick,long Epoch);
+    private readonly Dictionary<int,FreshAshCard> freshAshCards=new();
+    private readonly DelayedAshScope delayedAsh=new();
+    private bool MayObserveFreshAsh(LawnApp app)=>originalAshTimingEnabled&&originalAshTimingEpoch==protocol.Epoch&&
+        originalFoglessEffects&&effectsEnabled&&!effectsFailed&&effectEpoch==protocol.Epoch&&OriginalFoglessEffectsAllowed(app);
+    private void KeepFreshAsh(LawnApp app,FreshAshCard proof){
+        if(!MayObserveFreshAsh(app)||proof.Tick!=app.mBoard.mMainCounter||proof.Epoch!=protocol.Epoch)return;
+        foreach(var key in freshAshCards.Where(x=>x.Value.Tick<proof.Tick).Select(x=>x.Key).ToArray())freshAshCards.Remove(key);
+        if(freshAshCards.Count<16)freshAshCards.TryAdd(proof.Id,proof);
+        delayedAsh.Observe(new DelayedAshScope.Card(proof.Epoch,proof.Tick,proof.Type,proof.Row,proof.Col,proof.Id));
+    }
     private void ClearOriginalAshTiming(){
-        originalAshTimingEnabled=false;originalAshTimingEpoch=-1;originalAshTargets.Clear();originalAshUsed.Clear();
+        originalAshTimingEnabled=false;originalAshTimingEpoch=-1;originalAshTargets.Clear();originalAshUsed.Clear();freshAshCards.Clear();delayedAsh.Clear();
     }
     // Deliberately narrow AvZ241030 correction for the reviewed Temporal calls:
     // ordinary native Doom/Ice identities, 100cs after a fresh observed card,
@@ -84,12 +97,32 @@ internal sealed partial class GameBridge
         }
         if(command=="avz-debug-ash-timing enable"){
             if(originalAshTimingEnabled)return Protocol.Error("original-ash-timing-already-enabled");
-            ClearOriginalAshTiming();originalAshTimingEnabled=true;originalAshTimingEpoch=protocol.Epoch;
+            ClearOriginalAshTiming();originalAshTimingEnabled=true;originalAshTimingEpoch=protocol.Epoch;delayedAsh.Begin(protocol.Epoch);
             return new {ok=true,enabled=true,epoch=protocol.Epoch,tick};
         }
         if(!originalAshTimingEnabled||originalAshTimingEpoch!=protocol.Epoch)
             return Protocol.Error("original-ash-timing-not-enabled");
         var f=command.Split(' ',StringSplitOptions.RemoveEmptyEntries);
+        if(f.Length>=2&&f[1] is "register-delayed" or "inspect-delayed" or "apply-delayed")
+            return OriginalDelayedAshRequest(app,f,tick);
+        // Read only: complete live same-type projection at the held tick. The ordinal is
+        // the native List index, NOT an emulated 1051 slot or a persistent identifier.
+        if(f.Length==5&&f[1]=="inspect"){
+            if(!long.TryParse(f[2],NumberStyles.None,CultureInfo.InvariantCulture,out long inspectEpoch)||
+               !int.TryParse(f[3],NumberStyles.None,CultureInfo.InvariantCulture,out int inspectTick)||
+               !int.TryParse(f[4],NumberStyles.None,CultureInfo.InvariantCulture,out int inspectType)||
+               inspectType is not (14 or 15)||inspectEpoch!=protocol.Epoch||inspectTick!=tick||
+               app.mBoard.mPlants.Count>VisibleFrame.ScanBudget)
+                return Protocol.Error("original-ash-inspect-stale-or-malformed");
+            var owners=app.mBoard.mPlants.Select((p,i)=>new {p,i})
+                .Where(x=>x.p!=null&&!x.p.mDead&&!x.p.mSquished&&(int)x.p.mSeedType==inspectType)
+                .Select(x=>new {ordinal=x.i,id=x.p.ControlId,row=x.p.mRow+1,col=x.p.mPlantCol+1,
+                  state2=x.p.mState==PlantState.Doingspecial,countdown=x.p.mDoSpecialCountdown,
+                  eligible=x.p.mPlantHealth>0&&!x.p.mIsAsleep&&x.p.mVisible&&
+                     x.p.mOnBungeeState!=PlantOnBungeeState.RisingWithBungee}).ToArray();
+            if(owners.Length>64)return Protocol.Error("original-ash-inspect-capacity");
+            return new {ok=true,profile="private-original-ash-inspect-v2",epoch=inspectEpoch,tick,type=inspectType,owners};
+        }
         if(f.Length!=9||!long.TryParse(f[2],NumberStyles.None,CultureInfo.InvariantCulture,out long epoch)||
            !int.TryParse(f[3],NumberStyles.None,CultureInfo.InvariantCulture,out int observed)||epoch!=protocol.Epoch||observed!=tick||
            !int.TryParse(f[4],NumberStyles.None,CultureInfo.InvariantCulture,out int type)||type is not (14 or 15)||
@@ -106,11 +139,16 @@ internal sealed partial class GameBridge
         if(found.Length!=1||found[0].ControlId!=id||found[0].mState!=PlantState.Doingspecial||found[0].mIsAsleep)
             return Protocol.Error("original-ash-timing-identity-or-state");
         var plant=found[0];
-        if(f[1]=="register"){
+        if(f[1] is "register" or "register-same"){
+            bool same=f[1]=="register-same";
+            if(same&&(!freshAshCards.TryGetValue(id,out var fresh)||fresh.Type!=type||fresh.Row!=row||fresh.Col!=col||
+                fresh.Tick!=tick-1||fresh.Epoch!=epoch||target!=fresh.Tick+100))
+                return Protocol.Error("original-ash-timing-fresh-card-proof-missing");
             if(originalAshTargets.Count>=16||originalAshUsed.Count>=4096||tick>int.MaxValue-100||
-               target!=tick+100||plant.mDoSpecialCountdown is <95 or >100||!originalAshUsed.Add(id))
+               target!=tick+(same?99:100)||plant.mDoSpecialCountdown is <95 or >100||delayedAsh.Reserved(id)||!originalAshUsed.Add(id))
                 return Protocol.Error("original-ash-timing-register-refused");
             originalAshTargets.Add(id,new OriginalAshTarget(type,row,col,id,target,tick));
+            freshAshCards.Remove(id);
             return new {ok=true,epoch,tick,type,row,col,id,target,status="registered",countdown=plant.mDoSpecialCountdown};
         }
         if(f[1]!="apply"||!originalAshTargets.TryGetValue(id,out var reg)||reg.Type!=type||reg.Row!=row||reg.Col!=col||reg.Target!=target||
@@ -122,6 +160,55 @@ internal sealed partial class GameBridge
         plant.mDoSpecialCountdown=10;
         Console.WriteLine($"PVZ_ORIGINAL_ASH_TIMING id={id} type={type} row={row} col={col} tick={tick} target={target} countdown={before}->10 (isolated original)");
         return new {ok=true,epoch,tick,type,row,col,id,target,status="corrected",before,after=10};
+    }
+    // Separate exact-100cs late-call reservation, bound to actual ordinary-card
+    // proof and a native slot-order replay, not an arbitrary timer setter.
+    private object OriginalDelayedAshRequest(LawnApp app,string[] f,int tick)
+    {
+        bool applying=f[1]=="apply-delayed";
+        if(f.Length!=(applying?12:9)||!long.TryParse(f[2],NumberStyles.None,CultureInfo.InvariantCulture,out long e)||
+           !int.TryParse(f[3],NumberStyles.None,CultureInfo.InvariantCulture,out int at)||e!=protocol.Epoch||at!=tick||
+           !int.TryParse(f[4],NumberStyles.None,CultureInfo.InvariantCulture,out int type)||type is not (14 or 15)||
+           !int.TryParse(f[5],NumberStyles.None,CultureInfo.InvariantCulture,out int row)||row<1||row>(app.mBoard.StageHas6Rows()?6:5)||
+           !int.TryParse(f[6],NumberStyles.None,CultureInfo.InvariantCulture,out int col)||col<1||col>9||
+           !int.TryParse(f[7],NumberStyles.None,CultureInfo.InvariantCulture,out int id)||id<0||
+           !int.TryParse(f[8],NumberStyles.None,CultureInfo.InvariantCulture,out int target)||
+           !PrivateFoglessHeldRejectAllowed(app))
+            return Protocol.Error("delayed-ash-stale-or-malformed");
+        try{
+            var plants=app.mBoard.ReadOriginalDelayedAshOrder(e,tick);
+            var owners=plants.Select(p=>new DelayedAshScope.Owner(p.ControlId,(int)p.mSeedType,p.mRow+1,p.mPlantCol+1,
+                p.mState==PlantState.Doingspecial,p.mPlantHealth>0&&!p.mIsAsleep&&p.mVisible&&
+                p.mOnBungeeState!=PlantOnBungeeState.RisingWithBungee,p.mDoSpecialCountdown)).ToArray();
+            if(f[1]=="register-delayed"){
+                if(originalAshUsed.Contains(id))return Protocol.Error("delayed-ash-already-normal-reserved");
+                int pt=delayedAsh.Register(e,tick,type,row,col,id,target,owners);
+                return new {ok=true,epoch=e,tick,type,row,col,id,target,status="registered",proofTick=pt};
+            }
+            DelayedAshScope.Result result;
+            if(!applying)result=delayedAsh.Inspect(e,tick,type,row,col,id,target,owners);
+            else{
+                if(!int.TryParse(f[9],NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out int selected)||
+                   !int.TryParse(f[10],NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out int proofTick)||
+                   !int.TryParse(f[11],NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out int before))
+                    return Protocol.Error("delayed-ash-invalid-selection");
+                result=delayedAsh.Apply(e,tick,type,row,col,id,target,owners,selected,proofTick,before,
+                    chosen=>originalAshUsed.Contains(chosen),chosen=>{
+                        return CorrectOriginalDelayedAshPlant(plants.Single(x=>x.ControlId==chosen),chosen,type);
+                    });
+                Console.WriteLine($"PVZ_ORIGINAL_DELAYED_ASH status={result.Status} source={id} selected={result.Id} tick={tick} target={target} before={result.Before} after={result.After}");
+            }
+            return new {ok=true,epoch=e,tick,type,row,col,id,target,status=result.Status,
+                selectedId=result.Id,selectedRow=result.Row,selectedCol=result.Col,proofTick=result.ProofTick,before=result.Before,after=result.After};
+        }catch(InvalidOperationException ex){return Protocol.Error("delayed-ash-refused:"+ex.Message);}
+    }
+    internal static int CorrectOriginalDelayedAshPlant(Plant p,int chosen,int type)
+    {
+        if(p==null||p.ControlId!=chosen||p.mDead||p.mSquished||p.mState!=PlantState.Doingspecial||(int)p.mSeedType!=type||
+           p.mDoSpecialCountdown<7||p.mDoSpecialCountdown>13||p.mPlantHealth<=0||p.mIsAsleep||!p.mVisible||
+           p.mOnBungeeState==PlantOnBungeeState.RisingWithBungee)
+            throw new InvalidOperationException("delayed ash current object no longer eligible");
+        p.mDoSpecialCountdown=10;return p.mDoSpecialCountdown;
     }
     private bool OriginalFoglessEffectsAllowed(LawnApp app)
     {
@@ -254,6 +341,14 @@ internal sealed partial class GameBridge
     private readonly HashSet<int> boardKeys=new();
     private readonly Queue<(long seq,int code,int tick,int? row,int? col100)> keyEdges=new();
     private bool keyMouse;
+    // A typed edge becomes observable only on a held sync read, not on key-up.
+    private readonly HashSet<int> heldKeys=new();
+    private readonly Dictionary<int,(int tick,int? row,int? col100)> pendingPress=new();
+    internal static void BoardFocusDeparted(Board board)
+    {
+        var bridge=Instance;
+        if(bridge!=null&&ReferenceEquals(bridge.inputBoard,board))bridge.pendingPress.Clear();
+    }
     private long keyEpoch=-1,keySequence;
     internal static void ObserveBoardKey(Board board,KeyCode key)
     {
@@ -265,7 +360,7 @@ internal sealed partial class GameBridge
            board.mApp.GetDialogCount()!=0||!board.mApp.mWidgetManager.mHasFocus||
            !ReferenceEquals(board.mApp.mWidgetManager.mFocusWidget,board))return;
         // Bound overflow fails closed rather than retaining old keys.
-        if(bridge.keyEdges.Count>=128){bridge.boardKeys.Clear();bridge.keyEdges.Clear();return;}
+        if(bridge.keyEdges.Count>=128){bridge.ClearBoardKeys();return;}
         int? row=null,col100=null;
         // Only capture position of explicitly registered board-focused action
         // key edges; never poll global cursor or unregistered key input.
@@ -285,29 +380,51 @@ internal sealed partial class GameBridge
                 }
             }
         }
+        if(bridge.heldKeys.Contains(code)){
+            bridge.pendingPress[code]=(board.mMainCounter,row,col100);
+            return;
+        }
         bridge.keyEdges.Enqueue((++bridge.keySequence,code,board.mMainCounter,row,col100));
     }
-    private void ClearBoardKeys(){boardKeys.Clear();keyEdges.Clear();keyEpoch=-1;keyMouse=false;}
+    private void ClearBoardKeys(){boardKeys.Clear();heldKeys.Clear();keyEdges.Clear();pendingPress.Clear();keyEpoch=-1;keyMouse=false;}
     private object BoardKeyRequest(string s,bool active,int tick)
     {
         string[] f=s.Split(' ',StringSplitOptions.RemoveEmptyEntries);
         if(f.Length==2&&f[1]=="disable"){ClearBoardKeys();return new {ok=true,enabled=false};}
         if(!active||!syncArmed||syncRelease)return Protocol.Error("keys-require-held-sync");
-        if(f.Length>=4&&f[1] is "enable" or "enable-mouse"){
+        if(f.Length>=4&&f[1] is "enable" or "enable-mouse" or "enable-held" or "enable-held-mouse"){
             if(boardKeys.Count>0)return Protocol.Error("keys-already-enabled");
+            bool heldMode=f[1] is "enable-held" or "enable-held-mouse";
+            var typed=new HashSet<int>();
             var candidate=new HashSet<int>();
             if(!int.TryParse(f[2],out int count)||count<1||count>36||count!=f.Length-3)return Protocol.Error("invalid-key-count");
             foreach(string a in f.Skip(3)){
-                if(!int.TryParse(a,NumberStyles.None,CultureInfo.InvariantCulture,out int code)||
+                bool held=heldMode&&a.StartsWith("H",StringComparison.Ordinal);
+                if(!int.TryParse(held?a.Substring(1):a,NumberStyles.None,CultureInfo.InvariantCulture,out int code)||
                    !(code>=48&&code<=57||code>=65&&code<=90)||!candidate.Add(code))return Protocol.Error("invalid-key-code");
+                if(held)typed.Add(code);
             }
-            boardKeys.UnionWith(candidate);keyEdges.Clear();keyEpoch=protocol.Epoch;keySequence=0;keyMouse=f[1]=="enable-mouse";
+            heldKeys.UnionWith(typed);boardKeys.UnionWith(candidate);keyEdges.Clear();pendingPress.Clear();keyEpoch=protocol.Epoch;keySequence=0;keyMouse=f[1] is "enable-mouse" or "enable-held-mouse";
+            if(heldMode)return new {ok=true,enabled=true,epoch=keyEpoch,tick,next=keySequence,held=typed.OrderBy(x=>x).ToArray()};
             return new {ok=true,enabled=true,epoch=keyEpoch,tick,next=keySequence};
         }
         if(f.Length==4&&f[1]=="read"&&long.TryParse(f[2],out long epoch)&&long.TryParse(f[3],out long after)){
             if(boardKeys.Count==0||epoch!=keyEpoch||epoch!=protocol.Epoch)return Protocol.Error("keys-unavailable");
             if(after<0||after>keySequence||(keyEdges.Count>0&&after<keyEdges.Peek().seq-1))return Protocol.Error("keys-truncated");
             while(keyEdges.Count>0&&keyEdges.Peek().seq<=after)keyEdges.Dequeue();
+            if(pendingPress.Count>0){
+                var app=inputBoard?.mApp;
+                if(!desktopUnfocused&&app!=null&&app.GetDialogCount()==0&&app.mWidgetManager.mHasFocus&&
+                   ReferenceEquals(app.mWidgetManager.mFocusWidget,inputBoard)){
+                    foreach(var pair in pendingPress){
+                        if(!app.mWidgetManager.mKeyDown[pair.Key])continue;
+                        if(keyEdges.Count>=128){ClearBoardKeys();return Protocol.Error("keys-truncated");}
+                        var p=pair.Value;
+                        keyEdges.Enqueue((++keySequence,pair.Key,p.tick,p.row,p.col100));
+                    }
+                }
+                pendingPress.Clear();
+            }
             return new {ok=true,epoch=keyEpoch,tick,next=keySequence,keys=keyEdges.Select(e=>new {e.seq,e.code,e.tick,e.row,e.col100}).ToArray()};
         }
         return Protocol.Error("invalid-key-command");
@@ -388,7 +505,17 @@ internal sealed partial class GameBridge
     private Board privateModsBoard;
     private readonly PrivateRosterScenario privateRosterScenario=new();
     private readonly VisibleFrame privateFogFrame=new(true);
+    private readonly VisibleFrame strictFreshLegalityFrame=new(true);
+    private long strictFreshEpoch=-1;private int strictFreshTick=-1,strictFreshReads;
+
     private int privateScopedMods;
+    // The full upstream intents are advertised only after all constituent behavior
+    // is proven; individual engine branches may be implemented before advertisement.
+    // All constituent operations of the two contemporaneous upstream intents
+    // have source mappings on this fixed board path. Runtime/battle equivalence
+    // is not asserted; the independent admission runner remains offline-only.
+    private const int AuthorPerformanceSupported = AuthorOptimizationScope.Improve|AuthorOptimizationScope.Accelerate;
+    private readonly AuthorOptimizationScope authorOptimization = new(AuthorPerformanceSupported);
     private bool privateModsEverActive;
     internal static bool EnablePrivateScenarioForFixture()
     {
@@ -400,7 +527,15 @@ internal sealed partial class GameBridge
     private void ClearPrivateScopedMods()
     {
         if(privateScopedMods!=0)Console.WriteLine("PVZ_PRIVATE_SCOPED_MODS STOP");
-        privateScopedMods=0;privateModsBoard=null;privateModsEverActive=false;privateFogFrame.Clear();ClearOriginalAshTiming();
+        authorOptimization.Clear();privateScopedMods=0;privateModsBoard=null;privateModsEverActive=false;privateFogFrame.Clear();ClearOriginalAshTiming();
+    }
+    internal static bool PrivateAuthorPerformanceFlag(Board board,int flag)
+    {
+        var b=Instance;
+        if(b==null||board==null||board.mChallenge==null||!b.privateAvzCompatibility||
+           !b.privateScenarioAllowed||!b.syncArmed||b.backgroundRevoked||b.desktopUnfocused&&!b.BackgroundRunEnabled)
+            return false;
+        return b.authorOptimization.Has(board,b.protocol.Epoch,board.mChallenge.mSurvivalStage,flag,true,true);
     }
     internal static bool PrivateScopedFlag(Board board,int flag)
     {
@@ -513,10 +648,15 @@ internal sealed partial class GameBridge
         Console.WriteLine($"PVZ_PRIVATE_WAVELENGTH wave={wave} length={length} tick={tick} countdown={countdown-1}");
         return new {ok=true,epoch,tick,wave,length,countdown=board.mZombieCountDown,flag};
     }
+    private int ActualAuthorPerformanceMask()
+    {
+        var current=NativeLocalePerformanceAdmission.InspectActualGameContent();
+        return current.Allowed?AuthorPerformanceSupported:0; // Both original intents include the same locale requirement.
+    }
     private object PrivateModsRequest(LawnApp app,string command,bool active,int tick)
     {
         if(!privateAvzCompatibility||!privateScenarioAllowed)return Protocol.Error("private-scenario-disabled");
-        if(command=="avz-debug-mods-info")return new {ok=true,profile="private-avz-scoped-mods-v1",isolatedOnly=true,mods=new[]{"save-read-only","remove-fog-visual","disable-zombie-loot"}};
+        if(command=="avz-debug-mods-info")return new {ok=true,profile="private-avz-scoped-mods-v1",isolatedOnly=true,mods=new[]{"save-read-only","remove-fog-visual","disable-zombie-loot"},supportedPerformanceMask=ActualAuthorPerformanceMask(),performanceContract="author-scoped-performance-v1"};
         Board board=app.mBoard;
         bool intro=board!=null&&app.mGameScene==GameScenes.LevelIntro&&app.mSeedChooserScreen!=null;
         if(board==null||!app.IsSurvivalMode()||app.UsesLastStandRules()||
@@ -524,11 +664,16 @@ internal sealed partial class GameBridge
         var f=command.Split(' ',StringSplitOptions.RemoveEmptyEntries);
         if(f.Length!=4||!long.TryParse(f[1],NumberStyles.None,CultureInfo.InvariantCulture,out long epoch)||
            !int.TryParse(f[2],NumberStyles.None,CultureInfo.InvariantCulture,out int observed)||
-           !int.TryParse(f[3],NumberStyles.None,CultureInfo.InvariantCulture,out int mask)||mask<0||mask>7||epoch!=protocol.Epoch||observed!=tick)
+           !int.TryParse(f[3],NumberStyles.None,CultureInfo.InvariantCulture,out int mask)||mask<0||mask>31||epoch!=protocol.Epoch||observed!=tick)
            return Protocol.Error("private-mods-stale-or-invalid");
+        int performance=mask&AuthorOptimizationScope.All;
+        if(performance!=0&&((ActualAuthorPerformanceMask()&performance)!=performance||board.mChallenge==null||!authorOptimization.TrySet(board,epoch,board.mChallenge.mSurvivalStage,performance,intro,active,true,syncArmed&&!syncRelease)))
+        {ClearPrivateScopedMods();return Protocol.Error("private-author-optimization-unavailable");}
+        if(performance==0)authorOptimization.Clear();
         ClearPrivateTerminalRead();
         if(mask==0)ClearPrivateScopedMods();
         else {if(privateScopedMods!=mask||!ReferenceEquals(privateModsBoard,board))privateFogFrame.Clear();privateModsBoard=board;privateScopedMods=mask;privateModsEverActive=active;Console.WriteLine($"PVZ_PRIVATE_SCOPED_MODS mask={mask} tick={tick} (isolated debug)");}
+        if(performance!=0)return new {ok=true,epoch,tick,mask=privateScopedMods,activePerformanceMask=authorOptimization.Enabled,performanceEvidence="offline-source-mapped"};
         return new {ok=true,epoch,tick,mask=privateScopedMods};
     }
     // Optional original lawn lattice: only actual static cell geometry, not
@@ -859,7 +1004,7 @@ internal sealed partial class GameBridge
         if (!Console.IsInputRedirected || !Console.IsOutputRedirected||Instance!=null||background&&!v2) return false;
         var bridge = new GameBridge{backgroundMode=background};
         // Cannot be reached from any ordinary CLI/AI training startup.
-        if(legacyRoster){if(!background||!v2)return false;bridge.legacyExactRoster=new PrivateRosterScenario();}
+        if(legacyRoster){if(!background||!v2)return false;bridge.legacyExactRoster=new PrivateRosterScenario();bridge.legacyScope=new();}
         if (v2) {bridge.waves = new WaveControl(); bridge.ordinary=new OrdinaryOps(); bridge.visible=new VisibleFrame();bridge.markAttempt=bridge.MarkScriptInput;}
         Instance = bridge;
         ControlRun = true;
@@ -956,7 +1101,7 @@ internal sealed partial class GameBridge
     {
         desktopUnfocused=true;
         if(BackgroundRunEnabled){
-            keyEdges.Clear(); // no game key capture from other windows
+            keyEdges.Clear();pendingPress.Clear(); // no game key capture from other windows
             if(BackgroundEngaged&&HasLocalCapture(app))RevokeBackgroundOwner(app,"user-local-capture");
             return;
         }
@@ -992,7 +1137,7 @@ internal sealed partial class GameBridge
     {
         if(!desktopUnfocused)return;
         if(!BackgroundRunEnabled&&!backgroundRevoked)RejectUnfocusedRequest();
-        desktopUnfocused=false;keyEdges.Clear();
+        desktopUnfocused=false;keyEdges.Clear();pendingPress.Clear();
     }
     // A user takeover is terminal for this parent's authorization. Retain
     // diagnostics and already-produced receipts, never permit a re-arm.
@@ -1031,6 +1176,8 @@ internal sealed partial class GameBridge
         if(waves!=null&&!ReferenceEquals(inputBoard,b))boardSession++;
         if(waves!=null&&(!ReferenceEquals(inputBoard,b)||inputTick!=tick))
         {inputBoard=b;inputTick=tick;scriptedInput=false;}
+        legacyScope?.Observe(b,b?.mChallenge?.mSurvivalStage??-1,app.mGameScene==GameScenes.ZombiesWon,
+            active&&b?.mCurrentWave==20,b!=null&&(b.mNextSurvivalStageCounter>0||b.mLevelComplete));
         protocol.Step(b, active, tick, input => {
             if(waves!=null)scriptedInput=true;
             return Dispatch(app,input);
@@ -1049,7 +1196,12 @@ internal sealed partial class GameBridge
             {
                 if(!ReferenceEquals(privateModsBoard,b)||(!active&&privateModsEverActive)||
                    (app.mGameScene is not (GameScenes.LevelIntro or GameScenes.Playing)))ClearPrivateScopedMods();
-                else if(active)privateModsEverActive=true;
+                else
+                {
+                    if(active)privateModsEverActive=true;
+                    if(authorOptimization.Enabled!=0&&(b.mChallenge==null||!authorOptimization.Observe(b,protocol.Epoch,b.mChallenge.mSurvivalStage,
+                        app.mGameScene==GameScenes.LevelIntro,active,privateScenarioAllowed,syncArmed&&!backgroundRevoked)))ClearPrivateScopedMods();
+                }
             }
 #endif
             if(boardKeys.Count>0&&(!active||keyEpoch!=protocol.Epoch))ClearBoardKeys();
@@ -1091,12 +1243,28 @@ internal sealed partial class GameBridge
                         :Protocol.Error("legacy-exact-roster-disabled");
                 if(backgroundMode&&!BackgroundClaimed&&s!="capabilities"&&s!="sync pacing")
                     return Protocol.Error("background-owner-required");
-                if(s=="avz-legacy-exact-roster-current"||s.StartsWith("avz-legacy-exact-roster-config ",StringComparison.Ordinal))
+                if(s=="avz-legacy-exact-roster-current"||s.StartsWith("avz-legacy-exact-roster-config ",StringComparison.Ordinal)||s.StartsWith("avz-legacy-exact-roster-config-bound ",StringComparison.Ordinal))
                 {
                     if(legacyExactRoster==null||!BackgroundClaimed)return Protocol.Error("legacy-exact-roster-disabled");
                     if(s=="avz-legacy-exact-roster-current")
                         return legacyExactRoster.Current(app,protocol.Epoch,tick,LegacyExactRosterProfile);
-                    return legacyExactRoster.ConfigureExact(app,s,protocol.Epoch,tick,()=>deckRoster?.Invalidate(),LegacyExactRosterProfile);
+                    bool bound=s.StartsWith("avz-legacy-exact-roster-config-bound ",StringComparison.Ordinal);
+                    if(legacyExactRoster.Poisoned||b?.mChallenge==null)return Protocol.Error("legacy-roster-scope-lost");
+                    int budget=1;
+                    if(bound)
+                    {
+                        var fields=s.Split(' ',5,StringSplitOptions.RemoveEmptyEntries);
+                        if(fields.Length!=5||!int.TryParse(fields[3],NumberStyles.None,CultureInfo.InvariantCulture,out budget)||!long.TryParse(fields[1],NumberStyles.None,CultureInfo.InvariantCulture,out long bs)||bs!=boardSession||
+                           !long.TryParse(fields[2],NumberStyles.None,CultureInfo.InvariantCulture,out long ticket)||deckRoster?.Matches(app,ticket)!=true)
+                            return Protocol.Error("legacy-roster-stale-chooser-ticket");
+                        s="avz-legacy-exact-roster-config "+fields[4];
+                    }
+                    if(!legacyScope.Allows(b,b.mChallenge.mSurvivalStage,bound,budget))return Protocol.Error("legacy-roster-not-natural-next-chooser");
+                    bool prior=legacyExactRoster.ConfiguredFor(b);
+                    var exactReply=legacyExactRoster.ConfigureExact(app,s,protocol.Epoch,tick,()=>deckRoster?.Invalidate(),LegacyExactRosterProfile,legacyScope.IsNaturalRepick(b,b.mChallenge.mSurvivalStage));
+                    if(!prior&&legacyExactRoster.ConfiguredFor(b))
+                        legacyScope.Committed(b,b.mChallenge.mSurvivalStage,budget);
+                    return exactReply;
                 }
                 // If re-rendering the exact preview failed, do not proceed with
                 // damaged chooser or an implicitly natural plan. Restart only.
@@ -1140,6 +1308,21 @@ internal sealed partial class GameBridge
                     return privateRosterScenario.Configure(app,s,protocol.Epoch,tick,()=>deckRoster?.Invalidate());
                 }
                 if(privateRosterScenario.Poisoned&&s!="sync end"&&s!="roundstate")return Protocol.Error("private-scenario-invalidated-restart");
+                if(s.StartsWith("avz-debug-fresh-legality ",StringComparison.Ordinal)){
+                    var words=s.Split(' ',StringSplitOptions.RemoveEmptyEntries);
+                    if(words.Length!=3||!long.TryParse(words[1],NumberStyles.None,CultureInfo.InvariantCulture,out long e)||
+                        !int.TryParse(words[2],NumberStyles.None,CultureInfo.InvariantCulture,out int at)||
+                        e!=protocol.Epoch||at!=tick||!active||!OriginalFoglessEffectsAllowed(app)||!PrivateFoglessHeldRejectAllowed(app))
+                        return Protocol.Error("strict-legality-not-current-or-not-authorized");
+                    if(strictFreshEpoch!=e||strictFreshTick!=at){strictFreshEpoch=e;strictFreshTick=at;strictFreshReads=0;}
+                    if(strictFreshReads>=16)return Protocol.Error("strict-legality-frame-read-budget");
+                    ++strictFreshReads;
+                    // Capture after a proved terminal same-tick ordinary action.
+                    // Its dedicated cache neither advances the simulation nor
+                    // invalidates the decision stream's retained delta base.
+                    strictFreshLegalityFrame.Clear();
+                    return Frame(app,"frame-reject",active,tick,strictFreshLegalityFrame);
+                }
                 if(s.StartsWith("avz-debug-frame ",StringComparison.Ordinal))
                 {
                     string requested=s.Substring("avz-debug-frame ".Length);
@@ -1156,6 +1339,28 @@ internal sealed partial class GameBridge
                 if(s=="avz-debug-removal-info"||s.StartsWith("avz-debug-removal ",StringComparison.Ordinal))
                     return PrivateHeldRemovalRead(app,s,active,tick);
                 if(s=="avz-debug-zombieextras-info"||s.StartsWith("avz-debug-zombieextras ",StringComparison.Ordinal))return PrivateZombieExtrasRead(app,s,active,tick);
+                if(s.StartsWith("avz-debug-slotjournal ",StringComparison.Ordinal)){
+                    // Read only the journal initialized by the actual first-party empty-board setup.
+                    // No protocol action can initialize it or synthesize an origin.
+                    var w=s.Split(' ',StringSplitOptions.RemoveEmptyEntries);
+                    if(w.Length!=4||!long.TryParse(w[1],NumberStyles.None,CultureInfo.InvariantCulture,out long se)||
+                       !int.TryParse(w[2],NumberStyles.None,CultureInfo.InvariantCulture,out int st)||
+                       !int.TryParse(w[3],NumberStyles.None,CultureInfo.InvariantCulture,out int cursor)||
+                       se!=protocol.Epoch||st!=tick||!active||!OriginalFoglessEffectsAllowed(app)||!PrivateFoglessHeldRejectAllowed(app))
+                        return Protocol.Error("slotjournal-not-authorized-or-stale");
+                    return app.mBoard.ReadPlantJournal(cursor,se,st)??Protocol.Error("slotjournal-origin-or-event-proof-unavailable");
+                }
+                if(s.StartsWith("avz-debug-zombieslotjournal ",StringComparison.Ordinal)){
+                    // Read only the journal initialized by the actual first-party empty-board setup.
+                    // No protocol action can initialize it or synthesize an origin.
+                    var w=s.Split(' ',StringSplitOptions.RemoveEmptyEntries);
+                    if(w.Length!=4||!long.TryParse(w[1],NumberStyles.None,CultureInfo.InvariantCulture,out long se)||
+                       !int.TryParse(w[2],NumberStyles.None,CultureInfo.InvariantCulture,out int st)||
+                       !int.TryParse(w[3],NumberStyles.None,CultureInfo.InvariantCulture,out int cursor)||
+                       se!=protocol.Epoch||st!=tick||!active||!OriginalFoglessEffectsAllowed(app)||!PrivateFoglessHeldRejectAllowed(app))
+                        return Protocol.Error("zombieslotjournal-not-authorized-or-stale");
+                    return app.mBoard.ReadZombieJournal(cursor,se,st)??Protocol.Error("zombieslotjournal-origin-or-event-proof-unavailable");
+                }
                 if(s=="avz-debug-plantdetails-info"||s.StartsWith("avz-debug-plantdetails ",StringComparison.Ordinal))return PrivatePlantDetailsRead(app,s,active,tick);
                 if(s=="avz-debug-entity-info"||s.StartsWith("avz-debug-entities ",StringComparison.Ordinal)||s.StartsWith("avz-debug-estimate ",StringComparison.Ordinal))
                     return PrivateEntityRead(app,s,active,tick);
@@ -1203,9 +1408,11 @@ internal sealed partial class GameBridge
                         return new {ok=true,result=intent?"released":"advanced",epoch=e,tick=n};
                     }
                     if(f.Length>=5&&f[1]=="nowop")return waves.ExactNow(f,card=>Plant(app,card),Perform,markAttempt);
-                    if(f.Length>=5&&f[1]=="cardproof"){
-                        int? plantIdentity=null;
-                        return waves.ExactNow(f,card=>PlantWithProof(app,card,out plantIdentity),Perform,markAttempt,()=>plantIdentity);
+                    if(f.Length>=5&&(f[1]=="cardproof"||f[1]=="cardview")){
+                        int? plantIdentity=null; object plantView=null;
+                        bool wantView=f[1]=="cardview";
+                        return waves.ExactNow(f,card=>PlantWithProof(app,card,out plantIdentity,wantView,out plantView),
+                            Perform,markAttempt,()=>plantIdentity,wantView?()=>plantView:null);
                     }
                     return Protocol.Error("invalid-sync-command");
                 }
@@ -1281,7 +1488,7 @@ internal sealed partial class GameBridge
 #endif
                         }
                         if(commit&&!channel.Ended&&autoCollect?.Enabled==true)
-                            autoCollect.Step(app,protocol.Epoch,tick,active,scriptedInput,CollectVerified);
+                            autoCollect.Step(app,protocol.Epoch,tick,active,scriptedInput,CollectVerified,DropVisibility);
                     });
                     return;
                 }
@@ -1292,7 +1499,7 @@ internal sealed partial class GameBridge
                 }
             }
             if(!channel.Ended&&autoCollect?.Enabled==true)
-                autoCollect.Step(app,protocol.Epoch,tick,active,scriptedInput,CollectVerified);
+                autoCollect.Step(app,protocol.Epoch,tick,active,scriptedInput,CollectVerified,DropVisibility);
             return;
         }
         channel.Poll(s => protocol.Request(s, page => Snapshot(app,page)));
@@ -1323,7 +1530,7 @@ internal sealed partial class GameBridge
         {
             // Only the opt-in bound chooser action namespace may perform input.
             if(line.StartsWith("deckroster action ",StringComparison.Ordinal))scriptedInput=true;
-            return (deckRoster??=new DeckRoster()).Request(app,line);
+            return (deckRoster??=new DeckRoster()).Request(app,line,legacyScope?.IsNaturalRepick(app.mBoard,app.mBoard?.mChallenge?.mSurvivalStage??-1)==true);
         }
         if(line!="deckstate")scriptedInput=true;
         return DeckControl.Request(app,line);
@@ -1352,11 +1559,11 @@ internal sealed partial class GameBridge
         // Dispatch performs real WidgetManager click and verifies the hit's identity.
         // Only accept a transition of this very object, never a currency delta.
         Board board=app.mBoard;
-        if(!Active(app)||!AutoCollect.Eligible(coin,AutoCollect.DefaultMask)||!board.mCoins.Contains(coin))
+        if(!Active(app)||!AutoCollect.Eligible(coin,AutoCollect.OrdinaryMask)||!board.mCoins.Contains(coin))
             return "collect-unavailable";
-        string result=Dispatch(app,new Protocol.Input("collect",coin.ControlId,0));
-        if(result!="dispatched")return result;
-        return ReferenceEquals(app.mBoard,board)&&coin.mIsBeingCollected?"collected":"collect-unconfirmed";
+        if(app.IsStormyNightLevel()||app.mGameMode==GameMode.ChallengeInvisighoul||
+            (board.StageHasFog()&&!ClearDrop(board,coin,OrdinaryGridVisibility.CaptureColumns(app,board))))return "occluded";
+        return LiveCollect(app,coin);
     }
 
     internal void DrawHud(Graphics g){hud?.Draw(g);}
@@ -1364,6 +1571,7 @@ internal sealed partial class GameBridge
     private static bool IsFrameCommand(string command)
     {
         var verb=command.Split(' ',2)[0];
+        if(verb.EndsWith("-drops",StringComparison.Ordinal))verb=verb[..^6];
         if(verb.EndsWith("-gc",StringComparison.Ordinal))verb=verb[..^3];
         if(verb.EndsWith("-pg",StringComparison.Ordinal))verb=verb[..^3];
         if(verb.EndsWith("-cobs",StringComparison.Ordinal))verb=verb[..^5];
@@ -1384,6 +1592,8 @@ internal sealed partial class GameBridge
                 return Protocol.Error("invalid-frame-cursor");
             fromEpoch=e;fromTick=t;
         }
+        bool drops=fields[0].EndsWith("-drops",StringComparison.Ordinal);
+        if(drops)fields[0]=fields[0][..^6];
         bool gridCenters=fields[0].EndsWith("-gc",StringComparison.Ordinal);
         string frameVerb=gridCenters?fields[0][..^3]:fields[0];
         bool plantGeometry=frameVerb.EndsWith("-pg",StringComparison.Ordinal);
@@ -1392,10 +1602,41 @@ internal sealed partial class GameBridge
         string verb=cobCooldown?baseVerb[..^5]:baseVerb;
         Func<object> rejectFactory=verb is "frame-reject" or "frame-public" or "frame-reject-hp" or "frame-public-hp"?()=>PlantReject.Capture(app):null;
 #if PVZ_AVZ_PRIVATE_COMPAT
-        if(rejectFactory!=null&&ReferenceEquals(view,privateFogFrame))
+        if(rejectFactory!=null&&(ReferenceEquals(view,privateFogFrame)||ReferenceEquals(view,strictFreshLegalityFrame)))
             rejectFactory=()=>PlantReject.CapturePrivateFogless(app);
 #endif
-        return view.Read(app,protocol.Epoch,tick,app.mBoard.mCurrentWave,waves.Anchor,fromEpoch,fromTick,leadOverride??waves.Lead,includeGrid:verb is "frame-grid" or "frame-public" or "frame-grid-hp" or "frame-public-hp",rejectFactory:rejectFactory,includeHealth:verb is "frame-hp" or "frame-grid-hp" or "frame-reject-hp" or "frame-public-hp",includeCobCooldown:cobCooldown,includePlantGeometry:plantGeometry,includeGridCenters:gridCenters);
+        return view.Read(app,protocol.Epoch,tick,app.mBoard.mCurrentWave,waves.Anchor,fromEpoch,fromTick,leadOverride??waves.Lead,includeGrid:verb is "frame-grid" or "frame-public" or "frame-grid-hp" or "frame-public-hp",rejectFactory:rejectFactory,includeHealth:verb is "frame-hp" or "frame-grid-hp" or "frame-reject-hp" or "frame-public-hp",includeCobCooldown:cobCooldown,includePlantGeometry:plantGeometry,includeGridCenters:gridCenters,dropsFactory:drops?()=>VisibleOrdinaryDrops(app):null);
+    }
+
+    // Evaluate fog only on collection scans. An invisible candidate must not
+    // win selection, leak its ID through a failed receipt, or starve a visible one.
+    private static Func<Coin,bool> DropVisibility(LawnApp app,Board b)
+    {
+        if(app.IsStormyNightLevel()||app.mGameMode==GameMode.ChallengeInvisighoul)return _=>false;
+        if(!b.StageHasFog())return null;
+        var columns=OrdinaryGridVisibility.CaptureColumns(app,b);
+        return c=>ClearDrop(b,c,columns);
+    }
+
+    private static bool ClearDrop(Board b,Coin c,bool[] clear)
+    {
+        if(!b.StageHasFog())return true;
+        for(int col=0;col<clear.Length;col++){
+            int left=b.GridToPixelX(col,0),right=left+Constants.New.Board_GridCellSizeX;
+            if(c.mPosX>=left && c.mPosX+c.mWidth<=right)return clear[col];
+        }
+        return false;
+    }
+
+    private static object VisibleOrdinaryDrops(LawnApp app)
+    {
+        var b=app.mBoard;
+        if(b.mCoins.Count>4096||app.IsStormyNightLevel()||app.mGameMode==GameMode.ChallengeInvisighoul)
+            return new {available=false,rows=Array.Empty<object>()};
+        var clear=b.StageHasFog()?OrdinaryGridVisibility.CaptureColumns(app,b):null;
+        var rows=b.mCoins.Where(c=>LiveBridge.CoinVisible(b,c)&&LiveOrdinaryDrop(c)&&ClearDrop(b,c,clear))
+            .Take(257).Select(c=>new {id=c.ControlId,type=AutoCollect.OriginalType(c.mType),x=c.mPosX,y=c.mPosY}).ToArray();
+        return new {available=rows.Length<=256,rows=rows.Length<=256?rows:rows[..0]};
     }
 
     internal static string Shovel(LawnApp app,int[] args,bool requireCob=false)
@@ -1548,9 +1789,9 @@ internal sealed partial class GameBridge
     // Same ordinary exact click, with a bounded pre/post identity proof.
     // It is not returned as success until the normal independent ACK and
     // the current public frame also agree. No identity for consumed/ambiguous plants.
-    private static string PlantWithProof(LawnApp app,WaveControl.Card req,out int? id)
+    private static string PlantWithProof(LawnApp app,WaveControl.Card req,out int? id,bool wantView,out object view)
     {
-        id=null;var b=app.mBoard;
+        id=null;view=null;var b=app.mBoard;
         if(b==null||b.mPlants.Count>VisibleFrame.ScanBudget)return Plant(app,req);
         int slot=PlantSlot(b,req.Seed);
         if(slot<0)return Plant(app,req);
@@ -1562,7 +1803,15 @@ internal sealed partial class GameBridge
         string result=Plant(app,req);
         if(result!="planted"||!ReferenceEquals(b,app.mBoard)||b.mPlants.Count>VisibleFrame.ScanBudget)return result;
         var fresh=b.mPlants.Where(p=>Match(p)&&!before.Contains(p.ControlId)).Take(2).ToArray();
-        if(fresh.Length==1)id=fresh[0].ControlId;
+        if(fresh.Length==1){
+            var p=fresh[0];id=p.ControlId;
+            if(wantView){
+                var columns=OrdinaryGridVisibility.CaptureColumns(app,b);
+                bool clear(int c)=>OrdinaryGridVisibility.EntireCellVisible(columns,p.mRow,c,rows);
+                if(clear(p.mPlantCol)&&(p.mSeedType!=SeedType.Cobcannon||clear(p.mPlantCol+1)))
+                    view=new {id=p.ControlId,type=(int)p.mSeedType,row=p.mRow+1,col=p.mPlantCol+1,hp=p.mPlantHealth,asleep=p.mIsAsleep};
+            }
+        }
         return result;
     }
 
@@ -1583,10 +1832,24 @@ internal sealed partial class GameBridge
         if(selected!="dispatched") return selected;
         if(!b.IsPlantInCursor()) return "selection-rejected";
         int uses=packet.mTimesUsed;
+#if PVZ_AVZ_PRIVATE_COMPAT
+        var bridge=Instance;
+        bool freshProof=bridge!=null&&req.Seed is 14 or 15&&packet.mPacketType!=SeedType.Imitater&&
+            b.mPlants.Count<=VisibleFrame.ScanBudget&&bridge.MayObserveFreshAsh(app)&&
+            !b.mPlants.Any(p=>!p.mDead&&!p.mSquished&&p.mRow==req.Row-1&&p.mPlantCol==req.Col-1&&(int)p.mSeedType==req.Seed);
+        HashSet<int> before=freshProof?b.mPlants.Select(p=>p.ControlId).ToHashSet():null;
+#endif
         string placed=Dispatch(app,new Protocol.Input("cell",req.Row,req.Col));
         if(b.IsPlantInCursor()) b.RefreshSeedPacketFromCursor(); // undo only this command's pickup
         // Conveyor replenishment is not an ordinary packet-use receipt.
         if(placed!="dispatched") return placed;
+#if PVZ_AVZ_PRIVATE_COMPAT
+        if(freshProof&&packet.mTimesUsed>uses&&bridge.MayObserveFreshAsh(app)){
+            var added=b.mPlants.Where(p=>!p.mDead&&!p.mSquished&&p.mPlantHealth>0&&!p.mIsAsleep&&
+                p.mRow==req.Row-1&&p.mPlantCol==req.Col-1&&(int)p.mSeedType==req.Seed&&!before.Contains(p.ControlId)).Take(2).ToArray();
+            if(added.Length==1)bridge.KeepFreshAsh(app,new FreshAshCard(req.Seed,req.Row,req.Col,added[0].ControlId,b.mMainCounter,bridge.protocol.Epoch));
+        }
+#endif
         return packet.mTimesUsed>uses ? "planted" : "dispatched-unconfirmed";
     }
 

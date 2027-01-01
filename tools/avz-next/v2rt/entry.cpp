@@ -81,6 +81,15 @@ Frame readFrame(const std::string& head){
         f.acks.push_back(std::move(a));
     }
     auto tail=line();
+    if(tail.starts_with("DROPS ")){
+        int ok,n;fields(tail,"DROPS",ok,n);require((ok==0||ok==1)&&n>=0&&n<=256&&(ok||n==0));
+        f.dropsAvailable=ok!=0;std::set<int> seen;
+        for(int i=0;i<n;i++){int id,type;float x,y;fields(line(),"D",id,type,x,y);
+            require(id>=0&&seen.insert(id).second&&((type>=1&&type<=6)||type==17||type==23)&&std::isfinite(x)&&std::isfinite(y));
+            f.items.emplace_back(id,type,x,y,f.epoch,f.tick);
+        }
+        tail=line();
+    }
     if(tail.starts_with("ITEMS ")){
         int available,count;fields(tail,"ITEMS",available,count);
         require((available==0||available==1)&&count>=0&&count<=108&&(!count||available)&&(!available||!hidden)&&(!available||fogObservations));
@@ -505,6 +514,7 @@ Frame readFrame(const std::string& head){
             require(full&&full->first-80*(i%9+1)==*origin);
         }
         f.originalLawnOffset=origin;
+        for(auto& i:f.items)i=i.WithOriginalLawnOffset(*origin);
         std::vector<APlant> plants;plants.reserve(f.plants.size());
         for(const auto& plant:f.plants)plants.emplace_back(plant.WithOriginalLawnOffset(*origin));
         f.plants.swap(plants);
@@ -559,15 +569,33 @@ Frame readFrame(const std::string& head){
     return f;
 }
 }
-int main(){
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
-    try{
+// One AScript registration + one observed native fight, using existing protocol records.
+static bool runRound(bool first){
+
         const char* rosterRequested=std::getenv("PVZ_AVZ2_ROSTER");
         const bool roster=rosterRequested&&std::string(rosterRequested)=="1";
         if(roster){
             std::string state;fields(line(),"ROSTER",state);
             AvZNext::Detail::setPreviewRoster(std::move(state));
+            if(const char* v=std::getenv("PVZ_AVZ2_RANDOM_LIST");v&&std::string_view(v)=="1"){
+                using namespace AvZNext::Detail;
+                if(const char* q=std::getenv("PVZ_AVZ2_RANDOM_FIELD_V2");q&&std::string_view(q)=="1"){
+                    RandomRosterChooserContext c{};
+                    fields(line(),"STARTFIELD2",c.scene,c.boardSession,c.round,c.epoch,c.ticket);
+                    require(c.scene>=2&&c.scene<=4&&c.boardSession>0&&c.round>=0&&c.epoch>=0&&c.ticket>0);
+                    if(!first){
+                        require(priorRandomFieldContext.has_value());
+                        const auto& prior=*priorRandomFieldContext;
+                        require(c.boardSession==prior.boardSession&&c.scene==prior.scene&&
+                                static_cast<long long>(c.round)==static_cast<long long>(prior.round)+1&&c.epoch>prior.epoch&&c.ticket>prior.ticket);
+                    }
+                    startupFieldScene=c.scene;startupFieldContext=c;priorRandomFieldContext=c;
+                }else{
+                    if(!first)throw std::runtime_error("persistent random roster requires v2 chooser context");
+                    int scene;fields(line(),"STARTFIELD",scene);require(scene>=2&&scene<=4);
+                    startupFieldScene=scene;
+                }
+            }
         }
         if(privateScenarioProfile()){
             int stage;fields(line(),"PRIVATESTART",stage);
@@ -621,7 +649,7 @@ int main(){
         const bool legacyExact=legacyExactRequested&&std::string(legacyExactRequested)=="1";
         if(legacyExact&&(!roster||!chooser||natural||privateAvzProfile()||privateScenarioProfile()||privateExactRosterProfile()))
             throw std::runtime_error("legacy exact roster requires separate roster-only chooser");
-#ifndef PVZNEXT_LEGACY_LIVE_EXACT_ROSTER_PORT
+#if !defined(PVZNEXT_LEGACY_LIVE_EXACT_ROSTER_PORT) && !defined(PVZNEXT_AVZ2_LIVE_EXACT_ROSTER_PORT)
         if(legacyExact)throw std::runtime_error("worker was not built for legacy exact roster");
 #endif
         AvZNext::Detail::liveExactRosterEnabled=legacyExact;
@@ -647,7 +675,7 @@ int main(){
         if(const char* v=std::getenv("PVZ_AVZ2_MENU_RETURN");v&&std::string_view(v)=="1")AvZNext::Detail::menuReturnEnabled=true;
         if(const char* v=std::getenv("PVZ_AVZ2_MENU_START");v){std::istringstream in(v);int mode;std::string extra;if(!(in>>mode)||in>>extra||mode<0||mode>15)throw std::logic_error("invalid menu start mode");AvZNext::Detail::menuStartMode=mode;}
         if(activeScript&&AvZNext::Detail::workerHooksEnabled)throw std::logic_error("worker hook requires startup registration");
-        AvZNext::Detail::dispatchWorkerHooks();
+        if(first)AvZNext::Detail::dispatchWorkerHooks();
         auto startScript=[hooks]{
             AvZNext::Detail::dispatchHooks(AvZNext::Detail::HookEvent::BeforeScript);
             AScript();
@@ -665,6 +693,7 @@ int main(){
             throw std::logic_error("held removal requires explicit private profile without other sync card/effect proofs");
         if(r.confirmedCardEnabled&&(r.cardProofEnabled||r.plantEffectsEnabled))throw std::logic_error("incompatible confirmed-card profile");
         if(const char* keys=std::getenv("PVZ_AVZ2_BOARD_KEYS");keys&&std::string(keys)=="1")r.boardKeysEnabled=true;
+        if(const char* held=std::getenv("PVZ_AVZ2_BOARD_KEY_PRESS");held&&std::string(held)=="1"){if(!r.boardKeysEnabled)throw std::logic_error("key press requires board keys");r.keyPressEnabled=true;}
         if(const char* mouse=std::getenv("PVZ_AVZ2_BOARD_MOUSE");mouse&&std::string(mouse)=="1"){if(!r.boardKeysEnabled)throw std::logic_error("mouse requires board keys");r.boardMouseEnabled=true;}
         if(const char* key=std::getenv("PVZ_AVZ2_RELOAD_CANCEL_KEY");key){
             std::istringstream in(key);int code;std::string extra;
@@ -672,6 +701,7 @@ int main(){
                !((code>=48&&code<=57)||(code>=65&&code<=90)))throw std::logic_error("invalid host reload cancellation profile");
             r.reloadCancelExpected=code;
         }
+        if(const char* d=std::getenv("PVZ_AVZ2_COLLECT_ORDINARY");d&&std::string_view(d)=="1")r.collectorMask=63|(1<<16)|(1<<22);
         if(activeScript)r.firstActiveScript=startScript;
         else startScript();
         if(r.reloadCancelExpected!=r.reloadCancelKey)throw std::logic_error("script did not declare approved reload cancellation key");
@@ -711,10 +741,15 @@ int main(){
         if(legacyExact){
             const auto& base=AvZNext::Detail::liveExactBase;
             const auto& waves=AvZNext::Detail::liveExactWaves;
-            if(!base)std::cout<<"LEGACYEXACT 0\n";
+            if(!base&&waves.empty())std::cout<<"LEGACYEXACT 0\n";
             else{
+#ifdef PVZNEXT_AVZ2_LIVE_EXACT_ROSTER_PORT
+                std::cout<<"V2EXACT 1 "<<(base?base->size():0);
+#else
+                if(!base)throw std::logic_error("legacy exact declaration missing base");
                 std::cout<<"LEGACYEXACT 1 "<<static_cast<int>(AvZNext::Detail::exactPreserveFlagBungees)<<' '<<base->size();
-                for(int t:*base)std::cout<<' '<<t;
+#endif
+                if(base)for(int t:*base)std::cout<<' '<<t;
                 std::cout<<' '<<waves.size();
                 for(const auto& [w,raw]:waves){std::cout<<' '<<w<<' '<<raw.size();for(int t:raw)std::cout<<' '<<t;}
                 std::cout<<'\n';
@@ -730,6 +765,7 @@ int main(){
         if(const char* pg=std::getenv("PVZ_AVZ2_PLANT_GEOMETRY");pg&&std::string(pg)=="1")std::cout<<"PGEOM 1\n";
         if(const char* pp=std::getenv("PVZ_AVZ2_PLANT_POSITION");pp&&std::string(pp)=="1")std::cout<<"PPOS 1\n";
         if(const char* gc=std::getenv("PVZ_AVZ2_GRID_CENTERS");gc&&std::string(gc)=="1")std::cout<<"GCENTERS 1\n";
+        if(const char* d=std::getenv("PVZ_AVZ2_VISIBLE_ITEMS");d&&std::string_view(d)=="1")std::cout<<"DROPS 1\n";
         if(originalLawnProfile()){
             const char* gc=std::getenv("PVZ_AVZ2_GRID_CENTERS");
             require(gc&&std::string_view(gc)=="1");std::cout<<"ORIGINALCOORDS 1\n";
@@ -749,6 +785,7 @@ int main(){
         if(r.scriptPaceEnabled){std::cout<<"PACE_INIT "<<r.paceMilli<<'\n';r.paceDirty=false;}
         if(r.plantEffectsEnabled)std::cout<<"PLANTEFFECTS 1\n";
         if(r.boardKeysEnabled){std::cout<<"KEYTRIG "<<r.subscribedBoardKeys.size();for(int k:r.subscribedBoardKeys)std::cout<<' '<<k;std::cout<<'\n';}
+        if(r.keyPressEnabled){std::cout<<"HELDKEYS "<<r.heldBoardKeys.size();for(int k:r.heldBoardKeys)std::cout<<' '<<k;std::cout<<'\n';}
         if(r.reloadCancelKey>=0)std::cout<<"RELOADCANCELKEY "<<r.reloadCancelKey<<'\n';
         if(const char* logs=std::getenv("PVZ_AVZ2_LOG_DIR");logs&&*logs)std::cout<<"FILELOGS 1\n";
         if(survivalRoundProfile())std::cout<<"SURVROUND 1\n";
@@ -812,19 +849,53 @@ int main(){
                 }
                 require(line()=="END");
                 r.finishFight(std::move(reason),final);
-                std::cout<<"DONE\n"<<std::flush;return 0;
+                std::cout<<"DONE\n"<<std::flush;
+                return AvZNext::Detail::observedExitReason=="survival-transition" &&
+                       AvZNext::Detail::reloadIntent==AReloadMode::MAIN_UI_OR_FIGHT_UI;
             }
             r.observe(readFrame(head),std::cout);
             if(r.stop&&r.pending.empty()){
                 if(!r.effectVerifications.empty())throw std::runtime_error("script stopped before actual plant effect verification");
                 if(r.returnToMenuRequested)std::cout<<"MENU_RETURN\n";
-                std::cout<<"DONE\n"<<std::flush;return 0;
+                std::cout<<"DONE\n"<<std::flush;return false;
             }
             if(r.scriptPaceEnabled&&r.paceDirty){std::cout<<"PACE "<<r.paceMilli<<'\n';r.paceDirty=false;}
             std::cout<<"END\n"<<std::flush;
         }
         if(!r.pending.empty())throw std::runtime_error("host disconnected before real operation acknowledgements");
         throw std::runtime_error("host disconnected without stop");
+}
+static void resetRound(){
+    using namespace AvZNext::Detail;
+    auto& rt=r();
+    // finishFight resolved receipts, stopped timers and destroyed coroutines while the old runtime was live.
+    require(rt.finishedFight && rt.pending.empty() && rt.connections.empty() && rt.tasks.empty());
+    const auto lastId=rt.serial;
+    rt=Runtime{}; rt.serial=lastId; // never let a saved request ID alias a new request
+    observedExitReason.clear(); terminalObservation.reset(); hookRegistrationClosed=false;
+    reloadIntent=AReloadMode::NONE; noticeCount=0;
+    previewRoster.reset(); startupFieldScene.reset(); startupFieldContext.reset(); deckIntent.reset(); naturalRosterIntent.reset();
+    liveExactBase.reset(); liveExactWaves.clear(); exactPreserveFlagBungees=false;
+    repairStatuses.clear(); aCobManager=ACobManager{}; aPainter=APainter{};
+    aIceFiller.ResetRoundState(); aPlantFixer.ResetRoundState();
+    if(resetLegacyDefaults)resetLegacyDefaults();
+    // stateHooks(), workerHooks() belong to living C++ objects, not the finished board frame.
+}
+int main(){
+    std::ios::sync_with_stdio(false); std::cin.tie(nullptr);
+    try{
+        const char* opt=std::getenv("PVZ_AVZ2_PERSIST_ROUNDS");
+        if(!opt || std::string_view(opt)!="1"){(void)runRound(true);return 0;}
+        std::cout<<"ROUNDSESSION 1\n"<<std::flush;
+        bool nextAllowed=true;
+        for(int i=1;;++i){
+            const auto control=line();
+            if(control=="CLOSE"){std::cout<<"CLOSED\n"<<std::flush;return 0;}
+            int requested=0;fields(control,"BEGIN",requested);
+            require(nextAllowed && requested==i && i<=20);
+            if(i>1)resetRound();
+            nextAllowed=runRound(i==1);
+        }
     }catch(const std::exception& e){
         std::cerr<<"AvZ2 SDK rejected session: "<<e.what()<<'\n';return 2;
     }catch(...){

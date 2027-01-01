@@ -960,6 +960,9 @@ namespace Lawn
                         newPlant.mIsOnBoard = true;
                         newPlant.PlantInitialize(i, j, SeedType.Flowerpot, SeedType.None);
                         mBoard.mPlants.Add(newPlant);
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+                        mBoard.QaPlantAllocationNote("allocated",newPlant);
+#endif
                     }
                 }
             }
@@ -1571,11 +1574,17 @@ namespace Lawn
             {
                 mBoard.mZombies[j].PrepareForReuse();
             }
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            mBoard.QaZombieAllocationNote("invalidate-cutscene-clear");
+#endif
             mBoard.mZombies.Clear();
             for (int k = 0; k < mBoard.mPlants.Count; k++)
             {
                 mBoard.mPlants[k].PrepareForReuse();
             }
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            mBoard.QaPlantAllocationNote("invalidate-cleared");
+#endif
             mBoard.mPlants.Clear();
             for (int l = 0; l < mBoard.mCoins.Count; l++)
             {

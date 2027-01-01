@@ -127,7 +127,7 @@ internal sealed partial class LiveBridge
     private static int Rows(Board b)=>b.StageHas6Rows()?6:5;
     private static bool PlantVisible(Plant p,int rows)=>p!=null&&!p.mDead&&!p.mSquished&&p.mVisible&&p.mPlantHealth>0&&p.mOnBungeeState!=PlantOnBungeeState.RisingWithBungee&&p.mRow>=0&&p.mRow<rows&&p.mPlantCol>=0&&p.mPlantCol<9;
     private static bool ZombieVisible(Zombie z,int rows)=>z!=null&&z.mVisible&&!z.IsDeadOrDying()&&z.mBodyHealth>0&&z.IsOnBoard()&&(int)z.mZombieType>=0&&z.mRow>=0&&z.mRow<rows&&float.IsFinite(z.mPosX)&&z.mPosX>=0&&z.mPosX<800&&float.IsFinite(z.mPosY)&&z.mPosY>=0&&z.mPosY<600&&z.mZombieType!=ZombieType.Bungee&&z.mZombieType!=ZombieType.Boss&&z.mZombieHeight!=ZombieHeight.DraggedUnder&&z.mZombieHeight!=ZombieHeight.GettingBungeeDropped&&z.mZombiePhase is not(ZombiePhase.DiggerTunneling or ZombiePhase.DiggerTunnelingPauseWithoutAxe or ZombiePhase.DiggerRising or ZombiePhase.DiggerRiseWithoutAxe or ZombiePhase.SnorkelWalkingInPool or ZombiePhase.SnorkelIntoPool or ZombiePhase.SnorkelDownFromEat or ZombiePhase.SnorkelUpToEat or ZombiePhase.RisingFromGrave or ZombiePhase.DancerRising);
-    private static bool CoinVisible(Board b,Coin c)=>c!=null&&!c.mDead&&c.mVisible&&!c.mIsBeingCollected&&float.IsFinite(c.mPosX)&&float.IsFinite(c.mPosY)&&
+    internal static bool CoinVisible(Board b,Coin c)=>c!=null&&!c.mDead&&c.mVisible&&!c.mIsBeingCollected&&float.IsFinite(c.mPosX)&&float.IsFinite(c.mPosY)&&
         (c.mPosX+c.mWidth/2f)*Constants.S>=0&&(c.mPosX+c.mWidth/2f)*Constants.S<b.mWidth&&
         (c.mPosY+c.mHeight/2f)*Constants.S>=0&&(c.mPosY+c.mHeight/2f)*Constants.S<b.mHeight;
     private static bool CoinAllowed(Board b,Coin c)=>CoinVisible(b,c)&&GameBridge.LiveOrdinaryDrop(c);

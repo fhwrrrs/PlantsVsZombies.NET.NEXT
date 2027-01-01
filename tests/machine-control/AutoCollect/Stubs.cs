@@ -9,7 +9,7 @@ namespace Sexy
 }
 namespace Lawn
 {
-    public enum CoinType {None,Silver,Gold,Diamond,Sun,Smallsun,Largesun,Reward}
+    public enum CoinType {None,Silver,Gold,Diamond,Sun,Smallsun,Largesun,Reward,PresentPlant=16,Chocolate=20}
     public class Coin
     {
         public bool mDead,mVisible=true,mIsBeingCollected;

@@ -18,6 +18,7 @@ internal sealed class PrivateRosterScenario
     }
     private Board configured;
     private int configuredRound=-1;
+    internal bool ConfiguredFor(Board b)=>b!=null&&ReferenceEquals(b,configured)&&b.mChallenge?.mSurvivalStage==configuredRound;
     internal bool Poisoned {get;private set;}
     private static readonly HashSet<int> Legal=new(){0,2,3,4,5,6,7,8,11,12,14,15,16,17,18,20,21,22,23,32};
     private static bool Number(string s,int min,int max,out int n)=>int.TryParse(s,NumberStyles.None,CultureInfo.InvariantCulture,out n)&&n>=min&&n<=max;
@@ -60,7 +61,7 @@ internal sealed class PrivateRosterScenario
     }
     // Explicit legacy fixed-slot scenario, separate from the native random
     // picker. Historical scripts set a 1000-slot plan, not just type weights.
-    internal object ConfigureExact(LawnApp app,string command,long epoch,int tick,Action invalidateTicket,string profile="private-avz-exact-roster-v1")
+    internal object ConfigureExact(LawnApp app,string command,long epoch,int tick,Action invalidateTicket,string profile="private-avz-exact-roster-v1",bool sameBoardRepick=false)
     {
         if(Poisoned||!Chooser(app)||app.mSeedChooserScreen.mSeedsInFlight!=0||app.mSeedChooserScreen.mSeedsInBank!=0)
             return Protocol.Error("private-exact-roster-requires-empty-native-chooser");
@@ -71,35 +72,52 @@ internal sealed class PrivateRosterScenario
         if(f.Length<7||!long.TryParse(f[1],NumberStyles.None,CultureInfo.InvariantCulture,out long e)||e!=epoch||
            !Number(f[2],0,int.MaxValue,out int t)||t!=tick||!Number(f[3],0,100000,out int round)||round!=b.mChallenge.mSurvivalStage)
             return Protocol.Error("private-exact-roster-stale");
-        if(!Number(f[4],0,1,out int preserve))return Protocol.Error("private-exact-roster-invalid-version-rule");
+        // Rule 2 is upstream AvZ2 261220. Private/legacy callers keep rules 0 and 1.
+        if(!Number(f[4],0,profile=="legacy-avz-exact-roster-v1"?2:1,out int preserve))return Protocol.Error("private-exact-roster-invalid-version-rule");
         int pos=5;var allowed=new HashSet<int>();
-        bool ReadList(out int[] values)
+        bool v2=preserve==2;
+        bool ReadList(int minCount,out int[] values)
         {
             values=null;
-            if(pos>=f.Length||!Number(f[pos++],1,50,out int count)||pos+count>f.Length)return false;
+            if(pos>=f.Length||!Number(f[pos++],minCount,50,out int count)||pos+count>f.Length)return false;
             var result=new int[count];
             for(int i=0;i<count;i++)
             {
-                if(!Number(f[pos++],0,32,out int type)||!Legal.Contains(type)||type==20||
+                if(!Number(f[pos++],0,32,out int type)||!Legal.Contains(type)||(!v2&&type==20)||
                    Board.IsZombieTypePoolOnly((ZombieType)type)&&!b.StageHasPool()||b.StageHasRoof()&&type is 8 or 17)return false;
                 result[i]=type;allowed.Add(type);
             }
             values=result;return true;
         }
-        if(!ReadList(out var basis)||pos>=f.Length||!Number(f[pos++],0,20,out int overrides))return Protocol.Error("private-exact-roster-invalid-base");
+        if(!ReadList(v2?0:1,out var basis)||pos>=f.Length||!Number(f[pos++],0,20,out int overrides))return Protocol.Error("private-exact-roster-invalid-base");
+        var baseAllowed=new HashSet<int>(allowed);
         var changes=new Dictionary<int,int[]>();
         for(int i=0;i<overrides;i++)
         {
-            if(pos>=f.Length||!Number(f[pos++],1,20,out int wave)||changes.ContainsKey(wave)||!ReadList(out var types))
+            if(pos>=f.Length||!Number(f[pos++],1,20,out int wave)||changes.ContainsKey(wave)||!ReadList(1,out var types))
                 return Protocol.Error("private-exact-roster-invalid-override");
             changes.Add(wave,types);
         }
-        if(pos!=f.Length||!allowed.Contains(0))return Protocol.Error("private-exact-roster-requires-normal-and-exact-record");
+        if(pos!=f.Length||(v2?(basis.Length==0?overrides==0:!baseAllowed.Contains(0)):!allowed.Contains(0)))return Protocol.Error("private-exact-roster-requires-normal-and-exact-record");
         var planBefore=(ZombieType[,])b.mZombiesInWave.Clone();var allowedBefore=(bool[])b.mZombieAllowed.Clone();
         try
         {
+            var v2Cyclic=v2?basis.Where(x=>x!=20).ToArray():null;
             for(int w=0;w<20;w++)for(int j=0;j<50;j++)
             {
+                if(v2){
+                    bool flag=w==9||w==19;
+                    if(changes.TryGetValue(w+1,out var waveTypes)){
+                        int offset=flag?1:0;
+                        b.mZombiesInWave[w,j]=flag&&j==0?ZombieType.Flag:(ZombieType)waveTypes[(j-offset)%waveTypes.Length];
+                    }else if(basis.Length!=0){
+                        var slotType=v2Cyclic[(w*50+j)%v2Cyclic.Length];
+                        if(flag&&j==0)slotType=(int)ZombieType.Flag;
+                        else if(flag&&j<=4&&baseAllowed.Contains(20))slotType=20;
+                        b.mZombiesInWave[w,j]=(ZombieType)slotType;
+                    }
+                    continue;
+                }
                 int type=changes.TryGetValue(w+1,out var custom)?custom[j%custom.Length]:basis[(w*50+j)%basis.Length];
                 // Old whole-table operation inserts four bungees after each
                 // flag. A subsequent explicit wave override replaces them;
@@ -110,10 +128,14 @@ internal sealed class PrivateRosterScenario
                 }
                 b.mZombiesInWave[w,j]=(ZombieType)type;
             }
-            Array.Clear(b.mZombieAllowed);foreach(int type in allowed)b.mZombieAllowed[type]=true;
+            // ASetWaveZombies alone neither rebuilds the preview nor changes
+            // ZombieTypeList. Unspecified rows (including native sentinels) stay intact.
+            if(!v2||basis.Length!=0){
+                Array.Clear(b.mZombieAllowed);foreach(int type in (v2?baseAllowed:allowed))b.mZombieAllowed[type]=true;
+                b.RemoveCutsceneZombies();b.ProcessDeleteQueue();b.mCutScene.mPlacedZombies=false;b.mCutScene.PlaceStreetZombies();
+            }
             var rows=Capture(b);
-            b.RemoveCutsceneZombies();b.ProcessDeleteQueue();b.mCutScene.mPlacedZombies=false;b.mCutScene.PlaceStreetZombies();
-            if(DeckRoster.BuildState(b.mZombies)==null)throw new InvalidOperationException("native exact preview unavailable");
+            if(DeckRoster.BuildState(b.mZombies,sameBoardRepick)==null)throw new InvalidOperationException("native exact preview unavailable");
             invalidateTicket();configured=b;configuredRound=round;
             Console.WriteLine($"PVZ_EXACT_ROSTER profile={profile} round={round} overrides={changes.Count} digest={Digest(rows)} (legacy explicit altered scenario)");
             return new {ok=true,profile,epoch,tick,round,rows,allowed=Allowed(b),sha256=Digest(rows),preserveFlagBungees=preserve==1,configured=true,poisoned=false};

@@ -17,13 +17,14 @@ def load(name,path):
 host=load('confirmed_v2_host',SDK/'host.py')
 trace=load('confirmed_cob_trace',ROOT/'tests/machine-control/CobSmoke/check.py')
 import source_map
-def run(game,driver,dotnet):
+def run(game,driver,dotnet,mode="bool"):
+    assert mode in ("bool","plant")
     game=pathlib.Path(game).resolve();driver=pathlib.Path(driver).resolve()
     for k,v in dict(SDL_VIDEODRIVER='offscreen',SDL_AUDIODRIVER='dummy',ALSOFT_DRIVERS='null',LIBGL_ALWAYS_SOFTWARE='1',DOTNET_PROCESSOR_COUNT='2',LP_NUM_THREADS='2').items():os.environ.setdefault(k,v)
     with tempfile.TemporaryDirectory(prefix='avz38-native-confirm-') as t:
         tmp=pathlib.Path(t);src=tmp/'converted.cpp';exe=tmp/'trusted'
-        converted,audit=source_map.convert((HERE/'live_input.cpp').read_text(),True)
-        assert len(audit['edits'])==5 and all(e['rule'].startswith('confirmed-card') for e in audit['edits']),audit
+        converted,audit=source_map.convert((HERE/('live_plant.cpp' if mode=='plant' else 'live_input.cpp')).read_text(),True)
+        assert len(audit['edits'])==(4 if mode=='plant' else 5) and all(e['rule'].startswith('confirmed-card') for e in audit['edits']),audit
         src.write_text(converted)
         subprocess.run(['g++','-std=c++23','-pedantic-errors','-Wall','-Wextra','-Werror','-I'+str(SDK/'include'),str(SDK/'entry.cpp'),str(src),'-o',str(exe)],check=True)
         print('CONFCARDQA authored mapped SHA',audit['input_sha256'],audit['output_sha256'],flush=True)
@@ -45,6 +46,14 @@ def run(game,driver,dotnet):
             sync=[e for e in records if e['kind']=='confirmed-card']
             prefix=[e for e in records if e['kind']=='queued']
             assert len(prefix)==1 and prefix[0]['op']=='shovel'
+            if mode=="plant":
+                views=[e for e in records if e['kind']=='confirmed-plant']
+                assert len(views)==4 and all(e['tick']==prefix[0]['tick'] for e in views)
+                assert [v['plant'] is not None for v in views]==[True,False,False,True]
+                assert views[0]['plant'][1:4]==(1,2,3) and views[-1]['plant'][1:4]==(0,1,1)
+                assert stats['requests']==stats['receipts']==5
+                print("PASS same held tick fresh plant identity, cooldown, blocked water, seed slot, stable sibling address and next-frame stale rejection",views,stats)
+                return
             assert len(sync)==5 and [e['rid'] for e in sync]==list(range(2,7))
             assert [e['result'] for e in sync[:3]]==['planted','seed-not-ready','card-not-selected']
             assert sync[3]['result'].startswith('illegal-cell:') and sync[4]['result']=='planted'

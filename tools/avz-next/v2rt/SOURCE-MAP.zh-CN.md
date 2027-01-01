@@ -52,3 +52,17 @@ python tests/machine-control/AvZ2SourceMap/live.py <native-release-game-dir> <is
 ### 炮阵兼容检查
 通用 AvZ2 `source_map.py` 不会把旧 AvZ1 `pao_operator` 的已知炮列表、发炮、恢复发炮、屋顶发炮及补炮操作默认为可运行。它们应采用已独立审查的历史转换器及对应入口；通用输出默认拒绝，显式部分输出也仍是待审核状态。对于已知 `aCobManager` 或 `ACobManager::` 公开炮调用以及 `AGetCobRecoverTime`，转换报告提示实际原生回执、观测冷却、屋顶空目标名义时序与补炮权限；保持源码拼写，不猜测其他对象成员和自定义类。该报告不是 C++ 解析器，任意自定义实例或别名仍须严格编译和实际游戏回归。
 第二轮补充：直接声明的 `ACobManager` 局部/成员实例在类型声明处提示，而非猜测后续同名成员的静态类型；显式 `AvZ::PaoOperator` 或引入 AvZ 命名空间的该历史类型不能假作 AvZ2。未知对象的 `pao_operator`、`RoofFire` 等同名成员和不明命名空间保留，不主动误判为旧 API。显式 DSL include 即使遇到 BOM、指令前注释及 %: 拼写，也会识别已知炮缩写，保留宏与原文字节。显式 `AvZNext::ScheduleRawFire` 需核对调度时刻、当前可见源格与终结回执；未来波次预约按格执行，不固定原植物 ControlId，不能等同于绑定身份的屋顶/恢复操作。此规则不解析任意 C++ 类型别名、复杂名称查找或间接动态调用。
+
+### R61 公共接口边界诊断及 AKey 可选增量
+当前未移植 AGetGraves、AGameIsPaused、AClickGrid、AClickSeed、ALeftClick、ASetAdvancedPause、ASetUpdateWindow、AWaitUntil、AReplay，转换器对已识别的直接调用/类型输出 blocked，不再默认 mapped。ASetWaveZombies 仅精确出怪编译宏+启动配置；ASetGameSpeed 是主机节奏，不写原生游戏速度；AWaitForFight() 只在 --active-script 已进入实际战斗时有效，原 bool/skip 参数拒绝；AItem/aAliveItemFilter 只允许 --visible-items 的真实当前可见掉落。
+可选 AKey 是 std::uint32_t（与 241030 类型一致），只新增两参数 AConnect(AKey('K'), callback) 到已有游戏焦点内首次按下事件队列回调。A-Z 大写虚拟键和 0-9；宽值先检查再转换，小写数值不是原版大写虚拟键，拒绝，不监听外部程序。启动时需要 --board-keys --exact-sync；不实现原版 GLOBAL、优先级、重复/战斗中动态绑定、功能键/组合键、全局按键。未知或非法键明确失败，现有 char 重载不改。源报告是词法诊断，局部同名未必是原API，不是完整 C++ 解析，必须正式编译和实际运行验收。
+
+重载以精确 AKey 类型为约束，既有 ATime、条件回调、char 和其他已支持参数不被抢占。原版虚拟键是前台按下状态轮询，R61 默认桥保留游戏自己的首次按下事件队列，即使同观察帧释放也可能回调；R62另提供严格模式，不能声称原键时序或全局触发逐拍一致。
+
+可选 ACreateRandomTypeList：每轮普通同盘精确出怪启动，编译 PVZNEXT_AVZ2_LIVE_EXACT_ROSTER_PORT，host --random-roster-list --legacy-exact-roster --preview-roster --select-cards --background --exact-sync --fight-hooks；当前游戏配置仅实际 pool/fog/roof chooser 可提供同 ticket 场地值，拒绝未知场地、跨场和跨盘。返回本地列表，不修改游戏；需原生合法 ASetZombies 注册，实际分布/出生以回执为准。原版限制按241030源代码实现但仅共同支持类型、SDK随机源，不追求原随机顺序或任意场景内调用。
+
+### R62 同盘随机列表多轮
+--random-roster-list 可与 --max-rounds N（1–20）和可选 --persist-rounds 一起使用，必须保留普通 --legacy-exact-roster --preview-roster --select-cards --background --exact-sync --fight-hooks。每轮新原生 settled chooser ticket/boardSession/round/epoch/fieldScene，经既有成对 exact 名单读回和新票据刷新校验；禁止旧票据、未确认终局、跳轮、换盘/场地或私有组合同盘继续。SDK 清掉旧场景上下文，持久模式本地另存上一轮签名仅用于拒绝错误序列；每轮 STARTFIELD2 独立输送。旧版 STARTFIELD 只保留单轮接口。AvZNext::GetRandomRosterChooserContext() 在明确启动窗口返回只读公开选卡上下文，用于策略自定本地随机种子；SDK 不自动改游戏或脚本随机源。新旧 worker 均应重新编译，不用旧二进制猜协议。
+
+### R62 AKey 严格按下（更正 R61 释放沿描述）
+R61 WidgetManager 的队列原本在首次 KeyDown 时入队，不是松开；只是观察帧前已经松开也可能分发。R62 --board-key-press 配合 --board-keys --exact-sync 显式启用 typed AKey 严格观察：首次按下且观察时仍按住、游戏实际棋盘焦点有效才触发，丢弃该帧快速点放、自动重复及跨失焦陈旧事件。普通 char/int 和 Q取消仍走旧队列；未启用该参数时完全保留旧行为。实际验证使用游戏自身 WidgetManager 事件，不宣称物理键盘/系统全局钩子/人工Alt+Tab或精确复制原版Windows轮询。
