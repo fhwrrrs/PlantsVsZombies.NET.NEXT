@@ -669,6 +669,24 @@ def convert(source, adaptations=False, private_compat=False, unused_replay_conte
         "AEnterGame":"require explicitly launched native mode; runtime automatic restart not equivalent",
         "Trig":"natural observed wave timing must match explicit strategy assumptions",
     }
+    # Audited 241030 public API names whose actual NEXT contracts differ.
+    # Direct unqualified calls only; unrelated class members/namespaces are not
+    # inferred. The lexical report is not a parser nor an execution guarantee.
+    missing_calls={
+        "AGetGraves":"original grave scan unavailable; current place-item observation exposes crater/ladder only, not hidden graves",
+        "AGameIsPaused":"original pause query not available in this SDK",
+        "AClickGrid":"raw original grid click not mapped; use ordinary typed card/shovel/cannon action with terminal receipt",
+        "AClickSeed":"raw original seed click not mapped; use an ordinary typed card action with terminal receipt",
+        "ALeftClick":"raw original pixel click not mapped; use a typed ordinary action",
+        "ASetAdvancedPause":"original advanced pause mutates engine state; not implemented by ordinary SDK",
+        "ASetUpdateWindow":"original rendering toggle has no ordinary SDK mapping",
+        "AWaitUntil":"original synchronous blocking wait unavailable; use AConnect or ACoScript/co_await ATime with the reviewed scheduler",
+    }
+    limited_calls={
+        "ACreateRandomTypeList":"requires separately enabled --random-roster-list with PVZNEXT_AVZ2_LIVE_EXACT_ROSTER_PORT, each fresh ordinary same-board native pool/fog/roof chooser; returns local list only, separate explicit native ASetZombies exact registration",
+        "ASetWaveZombies":"only a worker compiled with PVZNEXT_AVZ2_LIVE_EXACT_ROSTER_PORT and explicitly enabled exact startup roster; no mid-fight replacement",
+        "ASetGameSpeed":"host pacing only with --script-pace --exact-sync; no original game-loop speed mutation",
+    }
     # DSL names P/PP/D/DD are too short to classify without an explicit
     # shorthand header. Keep the original calls and ask for game-level timing
     # review; the original nominal horizon is not a guaranteed actual impact.
@@ -715,6 +733,32 @@ def convert(source, adaptations=False, private_compat=False, unused_replay_conte
             note(t.start,"private-reisen-demo-wavelength","requires independently authorized private native timing profile and exact wave-anchor+1; never ordinary play","review-required")
         elif motion and v=="AGetZombieAbscissas":
             note(t.start,"private-conditional-ground-motion","native model estimate only; original animation constants not assumed equal","review-required")
+        elif v in missing_calls and unqualified(i) and i+1<len(remaining) and remaining[i+1].value=="(":
+            note(t.start,v,missing_calls[v])
+        elif v in limited_calls and unqualified(i) and i+1<len(remaining) and remaining[i+1].value=="(":
+            note(t.start,v,limited_calls[v],"review-required")
+        elif v=="AWaitForFight" and unqualified(i) and i+1<len(remaining) and remaining[i+1].value=="(":
+            if match_at(remaining,i,"AWaitForFight ( )"):
+                note(t.start,v,"already active native fight only; requires --active-script, not chooser registration or skip-tick waiting","review-required")
+            else:
+                note(t.start,v,"original bool overload/skip-tick wait not implemented; only no-argument --active-script contract available")
+        elif v=="AReplay" and unqualified(i):
+            note(t.start,v,"original replay/rollback class not provided; NEXT observation playback is not equivalent")
+        elif v in {"AItem","aAliveItemFilter"} and unqualified(i):
+            note(t.start,v,"requires --visible-items; only current visible ordinary drop observations; no hidden items, original array slot, or mutable pointer","review-required")
+        elif v=="AKey" and unqualified(i):
+            note(t.start,v,"only explicit startup AConnect(AKey(code), callback) for uppercase A-Z/digits with --board-keys --exact-sync; add --board-key-press for new-and-still-held AKey; no original GLOBAL/priority/other virtual keys; verify actual focus and edge behavior","review-required")
+        elif v=="AConnect" and unqualified(i) and i+3<len(remaining) and [x.value for x in remaining[i+1:i+3]]==["(","AKey"] and remaining[i+3].value in {"(","{"}:
+            end=paired(remaining,i+1,"(",")")
+            if end is not None:
+                depth=0;commas=0
+                for x in remaining[i+2:end]:
+                    if x.kind!="code":continue
+                    if x.value in {"(","{","["}:depth+=1
+                    elif x.value in {")","}","]"}:depth-=1
+                    elif x.value=="," and depth==0:commas+=1
+                if commas>1:
+                    note(t.start,"AKey-overload","original priority/runMode overload is not available on the startup board-key bridge")
         elif v in prohibited:
             note(t.start,v,prohibited[v])
         elif v in review:

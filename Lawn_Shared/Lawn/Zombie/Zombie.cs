@@ -1516,7 +1516,13 @@ namespace Lawn
             mApp.RemoveReanimation(ref mBodyReanimID);
             mApp.RemoveReanimation(ref mMoweredReanimID);
             mApp.RemoveReanimation(ref mSpecialHeadReanimID);
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            bool wasDead=mDead;
+#endif
             mDead = true;
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            if(!wasDead)mBoard?.QaZombieAllocationNote("dead",this);
+#endif
             TrySpawnLevelAward();
             if (mApp.mPlayerInfo != null && mFromWave != GameConstants.ZOMBIE_WAVE_UI && giveAchievements)
             {
@@ -5308,6 +5314,15 @@ namespace Lawn
 
         public void UpdateDeath()//3update
         {
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            // Original enabled mode takes the existing DieNoLoot path only after
+            // the normal zombie Update has already selected UpdateDeath.
+            if (Lawn.MachineControl.GameBridge.PrivateAuthorPerformanceFlag(mBoard,16))
+            {
+                DieNoLoot(true);
+                return;
+            }
+#endif
             Reanimation aReanim = mApp.ReanimationTryToGet(mBodyReanimID);
             if (aReanim == null)
             {

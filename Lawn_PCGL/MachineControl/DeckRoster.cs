@@ -15,6 +15,7 @@ internal sealed class DeckRoster
     private Board ticketBoard;
     private int ticketStage,ticketLevel;
     private GameMode ticketMode;
+    private BackgroundType ticketBackground;
     internal void Invalidate(){ticketBoard=null;}
     // Negative evidence is valid only for these native-preview representatives:
     // they are neither omitted by PlaceStreetZombies nor computed companions.
@@ -60,7 +61,7 @@ internal sealed class DeckRoster
 
     internal bool Matches(LawnApp app,long token)=>Eligible(app)&&token>0&&token==serial&&
         ReferenceEquals(ticketBoard,app.mBoard)&&ticketStage==app.mBoard.mChallenge.mSurvivalStage&&
-        ticketLevel==app.mBoard.mLevel&&ticketMode==app.mGameMode;
+        ticketLevel==app.mBoard.mLevel&&ticketMode==app.mGameMode&&ticketBackground==app.mBoard.mBackground;
 
     internal object Request(LawnApp app,string command,bool sameBoardRepick=false)
     {
@@ -116,8 +117,8 @@ internal sealed class DeckRoster
         string state=BuildState(b.mZombies,sameBoardRepick);
         if(state==null)return Protocol.Error("roster-unavailable");
         if(serial==long.MaxValue)return Protocol.Error("roster-ticket-exhausted");
-        ticketBoard=b;ticketStage=b.mChallenge.mSurvivalStage;ticketLevel=b.mLevel;ticketMode=app.mGameMode;
-        return new {ok=true,source="native-street-preview",ticket=++serial,types=state};
+        ticketBoard=b;ticketStage=b.mChallenge.mSurvivalStage;ticketLevel=b.mLevel;ticketMode=app.mGameMode;ticketBackground=b.mBackground;
+        return new {ok=true,source="native-street-preview",ticket=++serial,types=state,fieldScene=b.mBackground switch {BackgroundType.Num1Day=>0,BackgroundType.Num2Night=>1,BackgroundType.Num3Pool=>2,BackgroundType.Num4Fog=>3,BackgroundType.Num5Roof=>4,_=>-1}};
     }
 }
 #endif

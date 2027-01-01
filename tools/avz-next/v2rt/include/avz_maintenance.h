@@ -26,9 +26,16 @@ inline void moveGrid(std::vector<AGrid>& list,const std::vector<AGrid>& cells,bo
     next.insert(top?next.begin():next.end(),chunk.begin(),chunk.end());list=std::move(next);
 }
 inline bool maintenanceVisibleLegal(int type,AGrid g){
-    return AAsm::GetPlantRejectType(type,g.row-1,g.col-1)==AAsm::NIL;
+    return !r().maintenanceCellReserved(g)&&AAsm::GetPlantRejectType(type,g.row-1,g.col-1)==AAsm::NIL;
 }
-inline bool maintenanceCard(int type){auto* s=AGetSeedPtr(type);return s&&s->CanPickUp();}
+inline bool maintenanceCard(int type){
+    auto* s=AGetSeedPtr(type);
+    return s&&s->CanPickUp()&&r().maintenanceBudget({s});
+}
+inline bool maintenanceWithCoffee(int type){
+    auto* s=AGetSeedPtr(type);auto* coffee=AGetSeedPtr(ACOFFEE_BEAN);
+    return s&&coffee&&s->CanPickUp()&&coffee->CanPickUp()&&r().maintenanceBudget({s,coffee});
+}
 inline int maintenanceTick(){return AGetMainObject()->GameClock();}
 inline bool mushroom(int t){return (t>=APUFF_SHROOM&&t<=ADOOM_SHROOM)||t==ASEA_SHROOM||t==AMAGNET_SHROOM;}
 }
@@ -39,8 +46,8 @@ class AIceFiller : public ATickRunnerWithNoStart {
         std::vector<AGrid> cells,temp;
         std::vector<int> order{AICE_SHROOM,AM_ICE_SHROOM};
         StateStatus status;
-        long long pending=0;
-        bool coffee=false,wasTemporary=false;
+        struct Pending {long long request;AGrid cell;bool coffee,temporary;int issuedTick;};
+        std::vector<Pending> pending;
         int checkAfter=0;
     };
     std::shared_ptr<State> state=std::make_shared<State>();
@@ -49,44 +56,69 @@ class AIceFiller : public ATickRunnerWithNoStart {
     std::shared_ptr<const int> lifetime=std::make_shared<const int>(0);
     static bool ValidScene(){int scene=AGetMainObject()->Scene();return scene==0||scene==2||scene==4;}
     static void issue(State& s,AGrid g,int type,bool coffee){
-        if(coffee){auto* p=AvZNext::Detail::PublicPlantPtr(g.row,g.col,AICE_SHROOM);if(!p)throw std::logic_error("ice identity absent");s.pending=AvZNext::Detail::r().emitCoffee(g,AICE_SHROOM,p->Id());}
-        else {ACard(static_cast<APlantType>(type),g.row,static_cast<float>(g.col));s.pending=AvZNext::LastRequestId();}
-        s.status={coffee?"coffee-pending":"plant-pending",{},s.pending,s.status.completed,g};s.coffee=coffee;
-        s.wasTemporary=std::find(s.temp.begin(),s.temp.end(),g)!=s.temp.end();
+        long long request=0;
+        if(coffee){auto* p=AvZNext::Detail::PublicPlantPtr(g.row,g.col,AICE_SHROOM);if(!p)throw std::logic_error("ice identity absent");request=AvZNext::Detail::r().emitCoffee(g,AICE_SHROOM,p->Id());}
+        else {ACard(static_cast<APlantType>(type),g.row,static_cast<float>(g.col));request=AvZNext::LastRequestId();}
+        const bool temporary=std::find(s.temp.begin(),s.temp.end(),g)!=s.temp.end();
+        s.pending.push_back({request,g,coffee,temporary,AvZNext::Detail::maintenanceTick()});
+        s.status={coffee?"coffee-pending":"plant-pending",{},request,s.status.completed,g};
     }
-    static bool reconcile(State& s){
-        if(!s.pending)return true;
-        auto* ack=AvZNext::Ack(s.pending);if(!ack)return false;
-        s.pending=0;s.status.phase=ack->result=="planted"?(s.coffee?"coffee-accepted":"ice-accepted"):"rejected";
-        s.status.detail=ack->result;
-        if(ack->result=="planted"){
-            ++s.status.completed;
-            if(s.coffee&&s.wasTemporary)std::erase(s.temp,s.status.target);
+    static void reconcile(State& s){
+        // Multiple distinct real seed clicks in one native frame may have
+        // independent acceptance/refusal. A rejected coffee never consumes
+        // the temporary cell reservation; no completion is inferred.
+        for(auto it=s.pending.begin();it!=s.pending.end();){
+            auto* ack=AvZNext::Ack(it->request);
+            if(!ack){++it;continue;}
+            const bool planted=ack->result=="planted";
+            s.status={planted?(it->coffee?"coffee-accepted":"ice-accepted"):"rejected",ack->result,it->request,s.status.completed,it->cell};
+            if(planted){
+                ++s.status.completed;
+                if(it->coffee&&it->temporary)std::erase(s.temp,it->cell);
+            }
+            s.checkAfter=AvZNext::Detail::maintenanceTick()+1;
+            it=s.pending.erase(it);
         }
-        // No busy-loop retries on the same public tick.
-        s.checkAfter=AvZNext::Detail::maintenanceTick()+1;
-        return false;
+        if(!s.pending.empty()){
+            auto& pending=s.pending.back();
+            s.status={pending.coffee?"coffee-pending":"plant-pending",{},pending.request,s.status.completed,pending.cell};
+        }
+    }
+    static bool pendingEarlier(const State& s){
+        const int tick=AvZNext::Detail::maintenanceTick();
+        return std::any_of(s.pending.begin(),s.pending.end(),[tick](const auto& p){return p.issuedTick!=tick;});
     }
     static void run(State& s){
         if(!ValidScene()){s.status.phase="unavailable";s.status.detail="ordinary daytime ice storage only";return;}
-        if(!reconcile(s)||AvZNext::Detail::maintenanceTick()<s.checkAfter)return;
-        int seed=-1;for(int type:s.order)if(AvZNext::Detail::maintenanceCard(type)){seed=type;break;}
-        if(seed<0){if(s.status.phase=="idle")s.status.detail="no ready or affordable selected ice card";return;}
-        auto fill=[&](const std::vector<AGrid>& cells){
-            for(auto g:cells){
-                if(AvZNext::Detail::maintenanceVisibleLegal(AICE_SHROOM,g)&&!AvZNext::Detail::PublicPlantPtr(g.row,g.col,AICE_SHROOM)){
-                    issue(s,g,seed,false);return true;
+        reconcile(s);
+        if(pendingEarlier(s)||AvZNext::Detail::maintenanceTick()<s.checkAfter)return;
+        // Both 220630 IceFiller and 241030 AIceFiller walk the selected
+        // ice cards in order, filling a distinct legal vacant cell per card.
+        // Never pretend an emitted but unacknowledged planting already exists.
+        for(int seed:s.order){
+            if(!AvZNext::Detail::maintenanceCard(seed))continue;
+            auto fill=[&](const std::vector<AGrid>& cells){
+                for(auto g:cells){
+                    if(AvZNext::Detail::maintenanceVisibleLegal(AICE_SHROOM,g)&&!AvZNext::Detail::PublicPlantPtr(g.row,g.col,AICE_SHROOM)){
+                        issue(s,g,seed,false);return true;
+                    }
                 }
-            }
-            return false;
-        };
-        if(!fill(s.temp))fill(s.cells);
+                return false;
+            };
+            if(!fill(s.temp))fill(s.cells);
+        }
     }
     void coffee(std::optional<AGrid> preferred){
         auto& s=*state;
         if(IsStopped()||IsPaused()){s.status.phase="rejected";s.status.detail="ice filler paused/stopped";return;}
         AvZNext::Detail::r().requireFrame();
-        if(!ValidScene()||!reconcile(s)||s.pending||!AvZNext::Detail::maintenanceCard(ACOFFEE_BEAN)){
+        if(!ValidScene()){s.status.detail="ordinary daytime ice storage only";return;}
+        reconcile(s);
+        // Coffee may wake a separate already-observed dormant ice even
+        // when a different seed was just emitted in this frame. The identity
+        // must exist in the public native observation and the cell must
+        // not have another unresolved operation.
+        if(pendingEarlier(s)||!AvZNext::Detail::maintenanceCard(ACOFFEE_BEAN)){
             s.status.detail="coffee unavailable or ordinary operation pending";return;
         }
         auto wake=[&](AGrid g){
@@ -94,8 +126,12 @@ class AIceFiller : public ATickRunnerWithNoStart {
             if(!p||!p->IsSleeping()||!AvZNext::Detail::maintenanceVisibleLegal(ACOFFEE_BEAN,g))return false;
             issue(s,g,ACOFFEE_BEAN,true);return true;
         };
-        auto contains=[&](AGrid g){return std::find(s.cells.begin(),s.cells.end(),g)!=s.cells.end()||std::find(s.temp.begin(),s.temp.end(),g)!=s.temp.end();};
-        if(preferred&&contains(*preferred)&&wake(*preferred))return;
+        if(s.cells.empty()&&s.temp.empty()){s.status.phase="rejected";s.status.detail="no ice storage list";return;}
+        // 241030 explicitly addressed coffee first tests the supplied
+        // ordinary ice position, even outside the managed fill list. Its
+        // actual current sleeping identity and native legality are still
+        // required; automatic fallback remains the original reverse order.
+        if(preferred&&wake(*preferred))return;
         for(auto it=s.temp.rbegin();it!=s.temp.rend();++it)if(wake(*it))return;
         for(auto it=s.cells.rbegin();it!=s.cells.rend();++it)if(wake(*it))return;
         s.status.phase="rejected";s.status.detail="no visible legal dormant ice";
@@ -171,16 +207,28 @@ class APlantFixer : public ATickRunnerWithNoStart {
         }
         int seed=maintenanceCard(s.type)?s.type:(maintenanceCard(AM_PEASHOOTER+s.type)?AM_PEASHOOTER+s.type:-1);
         if(seed<0){if(s.status.phase=="idle")s.status.detail="no ready or affordable selected replacement card";return;}
+        if(s.useCoffee&&mushroom(s.type)&&!maintenanceWithCoffee(seed)){
+            s.status.detail="waiting for ready affordable replacement and ordinary coffee";return;
+        }
+        std::optional<AGrid> target;
+        int minimum=s.fixHp;
+        // Both original versions prioritize the first legal vacancy, then
+        // the strictly lowest HP below the threshold, preserving tie order.
+        // Do not silently substitute an unsafe forced shovel for first aid.
         for(auto g:s.cells){
-            auto* p=AvZNext::Detail::PublicPlantPtr(g.row,g.col,s.type);if(p&&p->Hp()>s.fixHp)continue;
-            // Never shovel to manufacture a legal cell. Stock first-aid or an
-            // actually vacant cell must be legal under native placement rules.
+            auto* p=AvZNext::Detail::PublicPlantPtr(g.row,g.col,s.type);
+            if(p&&p->Hp()>=minimum)continue;
             if(!maintenanceVisibleLegal(s.type,g)){
                 s.status.phase="unavailable";s.status.detail="native placement/first aid unavailable; existing plants kept";continue;
             }
+            if(!p){target=g;break;}
+            minimum=p->Hp();target=g;
+        }
+        if(target){
+            auto g=*target;auto* p=AvZNext::Detail::PublicPlantPtr(g.row,g.col,s.type);
             s.oldHp=p?p->Hp():-1;s.oldIdentity=p?p->Id():-1;
             ACard(static_cast<APlantType>(seed),g.row,static_cast<float>(g.col));s.pending=AvZNext::LastRequestId();
-            s.status={"plant-pending",{},s.pending,s.status.completed,g};return;
+            s.status={"plant-pending",{},s.pending,s.status.completed,g};
         }
     }
 public:

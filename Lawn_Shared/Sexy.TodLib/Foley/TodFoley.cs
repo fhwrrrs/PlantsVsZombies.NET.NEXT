@@ -148,6 +148,13 @@ namespace Sexy.TodLib
 
         public void PlayFoleyPitch(FoleyType theFoleyType, float aPitch)
         {
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            // Exact scoped callee suppression: leave caller pitch RNG unchanged;
+            // skip the ordinary callee's sound instance state and variation RNG,
+            // as upstream does. This never changes the system volume or other audio.
+            if(GlobalStaticVars.gSexyAppBase is Lawn.LawnApp app&&ReferenceEquals(app.mSoundSystem,this)&&
+               Lawn.MachineControl.GameBridge.PrivateAuthorPerformanceFlag(app.mBoard,16))return;
+#endif
             FoleyParams foleyParams = TodFoley.LookupFoley(theFoleyType);
             TodFoley.SoundSystemReleaseFinishedInstances(this);
             if (TodFoley.SoundSystemHasFoleyPlayedTooRecently(this, theFoleyType) && !TodCommon.TestBit(foleyParams.mFoleyFlags, 0))

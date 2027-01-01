@@ -273,6 +273,10 @@ namespace Sexy
             {
                 return;
             }
+#if PVZ_MACHINE_CONTROL
+            if (mFocusWidget is Lawn.Board previousBoard)
+                Lawn.MachineControl.GameBridge.BoardFocusDeparted(previousBoard);
+#endif
             if (mFocusWidget != null)
             {
                 mFocusWidget.LostFocus();

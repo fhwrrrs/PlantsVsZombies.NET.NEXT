@@ -577,6 +577,25 @@ static bool runRound(bool first){
         if(roster){
             std::string state;fields(line(),"ROSTER",state);
             AvZNext::Detail::setPreviewRoster(std::move(state));
+            if(const char* v=std::getenv("PVZ_AVZ2_RANDOM_LIST");v&&std::string_view(v)=="1"){
+                using namespace AvZNext::Detail;
+                if(const char* q=std::getenv("PVZ_AVZ2_RANDOM_FIELD_V2");q&&std::string_view(q)=="1"){
+                    RandomRosterChooserContext c{};
+                    fields(line(),"STARTFIELD2",c.scene,c.boardSession,c.round,c.epoch,c.ticket);
+                    require(c.scene>=2&&c.scene<=4&&c.boardSession>0&&c.round>=0&&c.epoch>=0&&c.ticket>0);
+                    if(!first){
+                        require(priorRandomFieldContext.has_value());
+                        const auto& prior=*priorRandomFieldContext;
+                        require(c.boardSession==prior.boardSession&&c.scene==prior.scene&&
+                                static_cast<long long>(c.round)==static_cast<long long>(prior.round)+1&&c.epoch>prior.epoch&&c.ticket>prior.ticket);
+                    }
+                    startupFieldScene=c.scene;startupFieldContext=c;priorRandomFieldContext=c;
+                }else{
+                    if(!first)throw std::runtime_error("persistent random roster requires v2 chooser context");
+                    int scene;fields(line(),"STARTFIELD",scene);require(scene>=2&&scene<=4);
+                    startupFieldScene=scene;
+                }
+            }
         }
         if(privateScenarioProfile()){
             int stage;fields(line(),"PRIVATESTART",stage);
@@ -674,6 +693,7 @@ static bool runRound(bool first){
             throw std::logic_error("held removal requires explicit private profile without other sync card/effect proofs");
         if(r.confirmedCardEnabled&&(r.cardProofEnabled||r.plantEffectsEnabled))throw std::logic_error("incompatible confirmed-card profile");
         if(const char* keys=std::getenv("PVZ_AVZ2_BOARD_KEYS");keys&&std::string(keys)=="1")r.boardKeysEnabled=true;
+        if(const char* held=std::getenv("PVZ_AVZ2_BOARD_KEY_PRESS");held&&std::string(held)=="1"){if(!r.boardKeysEnabled)throw std::logic_error("key press requires board keys");r.keyPressEnabled=true;}
         if(const char* mouse=std::getenv("PVZ_AVZ2_BOARD_MOUSE");mouse&&std::string(mouse)=="1"){if(!r.boardKeysEnabled)throw std::logic_error("mouse requires board keys");r.boardMouseEnabled=true;}
         if(const char* key=std::getenv("PVZ_AVZ2_RELOAD_CANCEL_KEY");key){
             std::istringstream in(key);int code;std::string extra;
@@ -765,6 +785,7 @@ static bool runRound(bool first){
         if(r.scriptPaceEnabled){std::cout<<"PACE_INIT "<<r.paceMilli<<'\n';r.paceDirty=false;}
         if(r.plantEffectsEnabled)std::cout<<"PLANTEFFECTS 1\n";
         if(r.boardKeysEnabled){std::cout<<"KEYTRIG "<<r.subscribedBoardKeys.size();for(int k:r.subscribedBoardKeys)std::cout<<' '<<k;std::cout<<'\n';}
+        if(r.keyPressEnabled){std::cout<<"HELDKEYS "<<r.heldBoardKeys.size();for(int k:r.heldBoardKeys)std::cout<<' '<<k;std::cout<<'\n';}
         if(r.reloadCancelKey>=0)std::cout<<"RELOADCANCELKEY "<<r.reloadCancelKey<<'\n';
         if(const char* logs=std::getenv("PVZ_AVZ2_LOG_DIR");logs&&*logs)std::cout<<"FILELOGS 1\n";
         if(survivalRoundProfile())std::cout<<"SURVROUND 1\n";
@@ -853,7 +874,7 @@ static void resetRound(){
     rt=Runtime{}; rt.serial=lastId; // never let a saved request ID alias a new request
     observedExitReason.clear(); terminalObservation.reset(); hookRegistrationClosed=false;
     reloadIntent=AReloadMode::NONE; noticeCount=0;
-    previewRoster.reset(); deckIntent.reset(); naturalRosterIntent.reset();
+    previewRoster.reset(); startupFieldScene.reset(); startupFieldContext.reset(); deckIntent.reset(); naturalRosterIntent.reset();
     liveExactBase.reset(); liveExactWaves.clear(); exactPreserveFlagBungees=false;
     repairStatuses.clear(); aCobManager=ACobManager{}; aPainter=APainter{};
     aIceFiller.ResetRoundState(); aPlantFixer.ResetRoundState();

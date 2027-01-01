@@ -1448,7 +1448,13 @@ namespace Lawn
                     zombie.DieWithLoot();
                 }
             }
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            bool qaAlreadyDead=mDead;
+#endif
             mDead = true;
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            if (!qaAlreadyDead && IsOnBoard()) mBoard.QaPlantAllocationNote("dead",this);
+#endif
             RemoveEffects();
             if (!Plant.IsFlying(mSeedType) && IsOnBoard())
             {
@@ -2089,7 +2095,13 @@ namespace Lawn
             {
                 mRenderOrder--;
             }
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            bool firstSquish=!mSquished;
+#endif
             mSquished = true;
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            if(firstSquish)mBoard?.QaPlantAllocationNote("squished",this);
+#endif
             mDisappearCountdown = 500;
             mApp.PlayFoley(FoleyType.Squish);
             RemoveEffects();
@@ -4634,6 +4646,11 @@ namespace Lawn
 
         public void UpdateReanimColor()//3update
         {
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            // Reisen's scoped visual-color suppression. No plant state/timers or
+            // animation advancement are skipped. Normal update resumes on scope exit.
+            if(Lawn.MachineControl.GameBridge.PrivateAuthorPerformanceFlag(mBoard,16))return;
+#endif
             if (!IsOnBoard())
             {
                 return;
@@ -4855,6 +4872,10 @@ namespace Lawn
             {
                 if (mState == PlantState.CobcannonReady)
                 {
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+                    // Original AccelerateGame suppresses only ready-track flashing.
+                    if (Lawn.MachineControl.GameBridge.PrivateAuthorPerformanceFlag(mBoard,16))return;
+#endif
                     Reanimation reanimation2 = mApp.ReanimationGet(mBodyReanimID);
                     ReanimatorTrackInstance trackInstanceByName = reanimation2.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_cobcannon_cob);
                     trackInstanceByName.mTrackColor = TodCommon.GetFlashingColor(mBoard.mMainCounter, 75);
@@ -5652,6 +5673,10 @@ namespace Lawn
 
         public static float PlantDrawHeightOffset(Board theBoard, Plant thePlant, SeedType theSeedType, int theCol, int theRow)
         {
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            // Original enabled mode returns zero here, including initial body offset.
+            if (Lawn.MachineControl.GameBridge.PrivateAuthorPerformanceFlag(theBoard,16))return 0f;
+#endif
             float num = 0f;
             bool flag = false;
             if (Plant.IsFlying(theSeedType))

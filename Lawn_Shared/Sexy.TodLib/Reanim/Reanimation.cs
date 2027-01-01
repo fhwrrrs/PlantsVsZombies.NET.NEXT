@@ -137,6 +137,13 @@ namespace Sexy.TodLib
 
         public void Update()//3update
         {
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            bool suppressAttacherTrack=GlobalStaticVars.gSexyAppBase is global::Lawn.LawnApp app &&
+                (app.mGameScene==global::Lawn.GameScenes.LevelIntro||app.mGameScene==global::Lawn.GameScenes.Playing) &&
+                app.mEffectSystem!=null && mReanimationHolder!=null &&
+                ReferenceEquals(mReanimationHolder,app.mEffectSystem.mReanimationHolder) &&
+                global::Lawn.MachineControl.GameBridge.PrivateAuthorPerformanceFlag(app.mBoard,16);
+#endif
             mGetFrameTime = true;
             if (mFrameCount == 0)
             {
@@ -236,7 +243,11 @@ namespace Sexy.TodLib
                         reanimatorTrackInstance.mShakeY = TodCommon.RandRangeFloat(-reanimatorTrackInstance.mShakeOverride, reanimatorTrackInstance.mShakeOverride);
                     }
                     ReanimatorTrack reanimatorTrack = mDefinition.mTracks[i];
-                    if (reanimatorTrack.IsAttacher)
+                    if (reanimatorTrack.IsAttacher
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+                        && !suppressAttacherTrack
+#endif
+                       )
                     {
                         UpdateAttacherTrack(i);
                     }

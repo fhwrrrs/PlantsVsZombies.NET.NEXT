@@ -350,10 +350,26 @@ public:
         return rate_;
     }
 };
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+class APlant;
+namespace AvZNext::Detail {
+const APlant& authorPlantValue(long long epoch,int id,int type,int row,int col);
+unsigned long long authorPlantGeneration();
+}
+#endif
 class APlant {
 public:
     struct HorizontalDefense {int effectiveDefenseLeft,effectiveDefenseWidth;};
 private:
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+    long long authorProxyEpoch_=-1;
+    const APlant& authorValue()const{
+        return authorProxyEpoch_<0?*this:AvZNext::Detail::authorPlantValue(authorProxyEpoch_,id_,type_,row_,col_);
+    }
+public:
+    APlant AsAuthorIdentity(long long e)const {auto c=*this;c.authorProxyEpoch_=e;return c;}
+private:
+#endif
     std::optional<HorizontalDefense> defense_;
     std::optional<std::pair<int,int>> position_;
     int id_,type_,row_,col_,hp_;bool sleeping_;
@@ -366,29 +382,105 @@ private:
 public:
     APlant(int id,int type,int row,int col,int hp,bool sleeping):id_(id),type_(type),row_(row),col_(col),hp_(hp),sleeping_(sleeping){}
     APlant(const APlant&)=default;APlant& operator=(const APlant&)=delete;
-    int Id()const{requirePrivateCurrent();return id_;} int Type()const{requirePrivateCurrent();return type_;} int Row()const{requirePrivateCurrent();return row_;} int Col()const{requirePrivateCurrent();return col_;}
-    int Hp()const{requirePrivateCurrent();return hp_;} bool IsSleeping()const{requirePrivateCurrent();return sleeping_;}
-    bool HasHpMax()const{requirePrivateCurrent();return maxHp_.has_value();}
-    std::optional<HorizontalDefense> ObservedHorizontalDefense()const{requirePrivateCurrent();auto d=defense_;if(d)d->effectiveDefenseLeft-=originalXOffset_;return d;}
-    std::optional<std::pair<int,int>> ObservedPosition()const{requirePrivateCurrent();auto p=position_;if(p)p->first-=originalXOffset_;return p;}
-    int NativeBoardAbscissa()const{requirePrivateCurrent();if(!position_)throw std::runtime_error("visible plant position unavailable");return position_->first;}
-    int Abscissa()const{return NativeBoardAbscissa()-originalXOffset_;}
+    int Id()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().Id();
+#endif
+        requirePrivateCurrent();return id_;} int Type()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().Type();
+#endif
+        requirePrivateCurrent();return type_;} int Row()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().Row();
+#endif
+        requirePrivateCurrent();return row_;} int Col()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().Col();
+#endif
+        requirePrivateCurrent();return col_;}
+    int Hp()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().Hp();
+#endif
+        requirePrivateCurrent();return hp_;} bool IsSleeping()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().IsSleeping();
+#endif
+        requirePrivateCurrent();return sleeping_;}
+    bool HasHpMax()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().HasHpMax();
+#endif
+        requirePrivateCurrent();return maxHp_.has_value();}
+    std::optional<HorizontalDefense> ObservedHorizontalDefense()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().ObservedHorizontalDefense();
+#endif
+        requirePrivateCurrent();auto d=defense_;if(d)d->effectiveDefenseLeft-=originalXOffset_;return d;}
+    std::optional<std::pair<int,int>> ObservedPosition()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().ObservedPosition();
+#endif
+        requirePrivateCurrent();auto p=position_;if(p)p->first-=originalXOffset_;return p;}
+    int NativeBoardAbscissa()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().NativeBoardAbscissa();
+#endif
+        requirePrivateCurrent();if(!position_)throw std::runtime_error("visible plant position unavailable");return position_->first;}
+    int Abscissa()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().Abscissa();
+#endif
+        return NativeBoardAbscissa()-originalXOffset_;}
     APlant WithOriginalLawnOffset(int offset)const{auto copy=*this;copy.originalXOffset_=offset;return copy;}
-    int Ordinate()const{requirePrivateCurrent();if(!position_)throw std::runtime_error("visible plant position unavailable");return position_->second;}
+    int Ordinate()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().Ordinate();
+#endif
+        requirePrivateCurrent();if(!position_)throw std::runtime_error("visible plant position unavailable");return position_->second;}
     APlant WithPosition(std::optional<std::pair<int,int>> position)const{auto copy=*this;copy.position_=position;return copy;}
     APlant WithHorizontalDefense(std::optional<HorizontalDefense> rect)const{auto copy=*this;copy.defense_=rect;return copy;}
-    std::optional<bool> ObservedCobReady()const{requirePrivateCurrent();return cobReady_;}
-    std::optional<int> ObservedCobCooldown()const{requirePrivateCurrent();return cobCooldown_;}
-    std::optional<int> ObservedCobState()const{requirePrivateCurrent();return cobState_;}
-    int State()const{requirePrivateCurrent();if(!cobState_)throw std::logic_error("current visible cannon state unavailable; use --cob-state");return *cobState_;}
+    std::optional<bool> ObservedCobReady()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().ObservedCobReady();
+#endif
+        requirePrivateCurrent();return cobReady_;}
+    std::optional<int> ObservedCobCooldown()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().ObservedCobCooldown();
+#endif
+        requirePrivateCurrent();return cobCooldown_;}
+    std::optional<int> ObservedCobState()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().ObservedCobState();
+#endif
+        requirePrivateCurrent();return cobState_;}
+    int State()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().State();
+#endif
+        requirePrivateCurrent();if(!cobState_)throw std::logic_error("current visible cannon state unavailable; use --cob-state");return *cobState_;}
     APlant WithCobState(std::optional<int> value)const{auto copy=*this;copy.cobState_=value;return copy;}
-    std::optional<int> ObservedCobStateCountdown()const{requirePrivateCurrent();return cobStateCountdown_;}
-    int StateCountdown()const{requirePrivateCurrent();if(!cobStateCountdown_)throw std::logic_error("current visible cannon arming countdown unavailable; use --cob-countdown");return *cobStateCountdown_;}
+    std::optional<int> ObservedCobStateCountdown()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().ObservedCobStateCountdown();
+#endif
+        requirePrivateCurrent();return cobStateCountdown_;}
+    int StateCountdown()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().StateCountdown();
+#endif
+        requirePrivateCurrent();if(!cobStateCountdown_)throw std::logic_error("current visible cannon arming countdown unavailable; use --cob-countdown");return *cobStateCountdown_;}
     APlant WithCobStateCountdown(std::optional<int> value)const{auto copy=*this;copy.cobStateCountdown_=value;return copy;}
 
     APlant WithCobCooldown(std::optional<int> value)const{auto copy=*this;copy.cobCooldown_=value;return copy;}
     APlant WithCobReady(std::optional<bool> value)const{auto copy=*this;copy.cobReady_=value;return copy;}
-    int HpMax()const{requirePrivateCurrent();if(!maxHp_)throw std::runtime_error("visible plant maximum health unavailable");return *maxHp_;}
+    int HpMax()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if(authorProxyEpoch_>=0)return authorValue().HpMax();
+#endif
+        requirePrivateCurrent();if(!maxHp_)throw std::runtime_error("visible plant maximum health unavailable");return *maxHp_;}
     APlant WithPrivateStamp(long long epoch,int tick)const{auto copy=*this;copy.privateStamp_=std::pair{epoch,tick};return copy;}
     APlant WithHpMax(std::optional<int> hp)const{
         auto copy=*this;copy.maxHp_=hp;return copy;
@@ -721,11 +813,20 @@ public:
     AMainObject()=default;
     AMainObject(int sun,int tick,int scene,int rows,bool hidden,ASeedArray seeds={},int wave=0)
         :sun_(sun),tick_(tick),scene_(scene),rows_(rows),wave_(wave),hidden_(hidden),seeds_(std::move(seeds)){}
-    int Sun()const{return sun_;} int GameClock()const{return tick_;} int Scene()const{return scene_;}
+#ifdef PVZ_NEXT_STRICT_AUTHOR_LEGALITY
+    int Sun()const;
+#else
+    int Sun()const{return sun_;}
+#endif
+    int GameClock()const{return tick_;} int Scene()const{return scene_;}
     int Rows()const{return rows_;} bool EnemiesHidden()const{return hidden_;}
     int Wave()const{return wave_;}
     int SurvivalRound()const;
+#ifdef PVZ_NEXT_STRICT_AUTHOR_FRESH_SEEDCD
+    ASeedArray SeedArray()const;
+#else
     ASeedArray SeedArray()const{return seeds_;}
+#endif
     APlantArray PlantArray()const;
     AZombieArray ZombieArray()const;
     int ZombieTotal()const;
@@ -762,6 +863,12 @@ private:
     static int known(int value){if(value<0)throw std::logic_error("native private zombie field unavailable");return value;}
     const AZombie::HorizontalGeometry& geometry()const{if(!detail().geometry)throw std::logic_error("native private zombie geometry unavailable");return *detail().geometry;}
 public:
+#ifdef PVZ_NEXT_STRICT_AUTHOR_FORECAST
+    // Opaque per-frame key for the one upstream auto-typed query. Not a public
+    // integer slot API and never a process address; reject stale input on use.
+    struct ForecastKey{long long epoch;int tick,identity;};
+    ForecastKey Index()const{const auto& v=detail();return {v.epoch,v.tick,id};}
+#endif
     bool HasDetails()const noexcept{return details.has_value();}
     int State()const{return known(detail().state);}
     int StateCountdown()const{return known(detail().countdown);}
@@ -893,13 +1000,64 @@ struct Runtime {
     std::vector<std::shared_ptr<Task>> tasks;
     std::set<long long> pending;
     std::map<long long,Receipt> receipts;
+    // The public frame remains an observation, not a speculative updated
+    // board. Ordinary automatic maintenance nevertheless must not schedule
+    // another spend/placement on top of a still unresolved earlier request.
+    // These are bounded reservations of real emitted actions, retired on
+    // the next fresh native frame after their terminal acknowledgement.
+    struct MaintenanceIntent {
+        long long request,frame;
+        int slot=-1;
+        std::optional<int> cost;
+        bool spends=false;
+        std::vector<AGrid> cells;
+    };
+    std::vector<MaintenanceIntent> maintenanceIntents;
+    void rememberMaintenanceCard(int raw,const std::vector<AGrid>& cells,long long request){
+        requireFrame();
+        int slot=-1;std::optional<int> cost;
+        for(const auto& seed:current->seeds){
+            const int named=seed.CardType();
+            if((raw>=101&&raw<=110&&seed.Index()==raw-101)||
+               (raw>=0&&raw<=87&&named>=0&&raw==(named>=49?named-1:named))){
+                slot=seed.Index();cost=seed.ObservedCost();break;
+            }
+        }
+        maintenanceIntents.push_back({request,frameSerial,slot,cost,true,cells});
+    }
+    void rememberMaintenanceTouch(AGrid g,long long request){
+        maintenanceIntents.push_back({request,frameSerial,-1,{},false,{g}});
+    }
+    bool maintenanceSlotReserved(int slot)const{
+        return std::any_of(maintenanceIntents.begin(),maintenanceIntents.end(),
+            [slot](const auto& a){return a.spends&&a.slot==slot;});
+    }
+    bool maintenanceCellReserved(AGrid g)const{
+        return std::any_of(maintenanceIntents.begin(),maintenanceIntents.end(),[g](const auto& a){
+            return std::find(a.cells.begin(),a.cells.end(),g)!=a.cells.end();});
+    }
+    bool maintenanceBudget(const std::vector<const ASeed*>& seeds)const{
+        long long spent=0;bool unknown=false,prior=false;
+        for(const auto& a:maintenanceIntents)if(a.spends){
+            prior=true;if(a.cost)spent+=*a.cost;else unknown=true;
+        }
+        for(const auto* seed:seeds){
+            if(!seed||maintenanceSlotReserved(seed->Index()))return false;
+            if(auto cost=seed->ObservedCost())spent+=*cost;else unknown=true;
+        }
+        // Without negotiated native prices, individual native readiness
+        // remains authoritative. Never speculate a second simultaneous
+        // spend when a preceding spend or its price is unobserved.
+        if(unknown&&prior)return false;
+        return spent<=current->main.Sun();
+    }
     bool runningCallback=false,stop=false,started=false,enteredFight=false,finishedFight=false;
     long long serial=0,frameSerial=0;
     int issued=0,misses=0,hudIssued=0;
     bool collectorDirty=false; int collectorState=2,collectorInterval=10,collectorMask=63;
     bool scriptPaceEnabled=false,paceDirty=false,skipPaceActive=false;int paceMilli=1000;
     bool heldRemovalEnabled=false;
-    bool boardKeysEnabled=false,boardMouseEnabled=false,returnToMenuRequested=false,cardProofEnabled=false,confirmedCardEnabled=false;std::set<int> subscribedBoardKeys;int activeMouseKey=-1;
+    bool boardKeysEnabled=false,boardMouseEnabled=false,returnToMenuRequested=false,cardProofEnabled=false,confirmedCardEnabled=false;bool keyPressEnabled=false;std::set<int> subscribedBoardKeys,heldBoardKeys;int activeMouseKey=-1;
     int reloadCancelExpected=-1,reloadCancelKey=-1;
     bool plantEffectsEnabled=false;
     struct EffectIntent{int type,row,col,identity,tick;long long request,plantRequest;};
@@ -952,7 +1110,13 @@ struct Runtime {
 
     void observeRecentAshPlacements(const Frame& f){
         if(!plantEffectsEnabled)return;
+        // V7.1 bounded diagnostic proof retention. Fresh registration remains <=3;
+        // delayed legacy observation cannot turn this proof into a timer write.
+#ifdef PVZ_NEXT_STRICT_AUTHOR_ASH
+        std::erase_if(recentAshPlacements,[&](const auto& x){return f.tick-x.tick>120;});
+#else
         std::erase_if(recentAshPlacements,[&](const auto& x){return f.tick-x.tick>3;});
+#endif
         for(auto& x:recentAshPlacements){
             if(x.examined||f.tick<=x.tick)continue;
             x.examined=true;
@@ -974,6 +1138,55 @@ struct Runtime {
     Runtime()=default;
     Runtime& operator=(Runtime&&)=default;
     ~Runtime(){tasks.clear();connections.clear();} // release coroutine guards while maps still live
+#ifdef PVZ_NEXT_STRICT_AUTHOR_LEGALITY
+    long long legalEpoch=-1,legalAfter=-1;int legalTick=-1,strictObservedSun=0;
+    std::map<int,bool> strictReady;
+    void refreshAuthorLegality(){
+        requireFrame();
+        if(issued==0 || (legalEpoch==current->epoch&&legalTick==current->tick&&legalAfter==serial))return;
+        if(!out||stop||issued>16)throw std::logic_error("strict legality outside active bounded tick");
+        *out<<"FRESH_LEGALITY "<<current->epoch<<' '<<current->tick<<' '<<serial<<'\n'<<std::flush;
+        auto read=[](size_t max){std::string line;if(!std::getline(std::cin,line)||line.size()>max)throw std::runtime_error("missing or oversized fresh legality record");return std::istringstream(line);};
+        auto h=read(120);std::string tag,junk;long long e,id;int t,ns,nr,sun;
+        if(!(h>>tag>>e>>t>>id>>ns>>nr>>sun)||h>>junk||tag!="FRESH_LEGALITY_RESULT"||e!=current->epoch||t!=current->tick||id!=serial||
+           sun<0||ns<0||ns>10||static_cast<size_t>(ns)!=current->seeds.size()||nr<0||nr>10)
+            throw std::runtime_error("invalid fresh legality header");
+        std::map<int,bool> ready;std::map<int,std::string> reject;std::set<int> expected;
+#ifdef PVZ_NEXT_STRICT_AUTHOR_FRESH_SEEDCD
+        std::vector<ASeed> freshSeeds;
+#endif
+        for(int n=0;n<ns;++n){auto row=read(64);int slot,card,value;
+            #ifdef PVZ_NEXT_STRICT_AUTHOR_FRESH_SEEDCD
+            int cooldown,active,initial,elapsed;
+            if(!(row>>tag>>slot>>card>>value>>cooldown>>active>>initial>>elapsed)||row>>junk||tag!="FS"||
+               cooldown<0||active<0||active>1||initial<0||initial>2147483646||elapsed<0||elapsed>initial||slot<0||slot>9||(value!=0&&value!=1)||!ready.emplace(slot,value!=0).second)
+                throw std::runtime_error("missing/invalid native same-tick seed cooldown fields");
+#else
+            if(!(row>>tag>>slot>>card>>value)||row>>junk||tag!="FS"||slot<0||slot>9||(value!=0&&value!=1)||!ready.emplace(slot,value!=0).second)
+                throw std::runtime_error("invalid fresh seed row");
+#endif
+            auto match=std::find_if(current->seeds.begin(),current->seeds.end(),[=](const ASeed& a){return a.Index()==slot&&a.CardType()==card;});
+            if(match==current->seeds.end())throw std::runtime_error("changing deck in same held tick");
+            if(card>=0)expected.insert(card>=49?card-49:card);
+#ifdef PVZ_NEXT_STRICT_AUTHOR_FRESH_SEEDCD
+            if(card<0)throw std::runtime_error("empty chosen card slot in complete author deck");
+            freshSeeds.push_back(ASeed(slot,card,value!=0,cooldown,active!=0,initial,elapsed).WithCost(match->ObservedCost()).WithBaseRecharge(match->ObservedBaseRecharge()));
+#endif
+        }
+        for(int n=0;n<nr;++n){auto row=read(80);int kind;std::string cells;
+            if(!(row>>tag>>kind>>cells)||row>>junk||tag!="FR"||!expected.contains(kind)||cells.size()!=static_cast<size_t>(current->main.Rows()*9)||
+               cells.find_first_not_of("0123456789ABCD?")!=std::string::npos||!reject.emplace(kind,std::move(cells)).second)
+                throw std::runtime_error("invalid fresh placement row");
+        }
+        if(reject.size()!=expected.size())throw std::runtime_error("incomplete fresh placement table");
+        #ifdef PVZ_NEXT_STRICT_AUTHOR_FRESH_SEEDCD
+        current->seeds.swap(freshSeeds);
+#endif
+        strictReady=std::move(ready);current->plantReject.clear();
+        for(auto& [kind,cells]:reject)current->plantReject.emplace(kind,std::move(cells));
+        strictObservedSun=sun;legalEpoch=e;legalTick=t;legalAfter=id;
+    }
+#endif
     void requireFrame()const{
         if(!current||!runningCallback)throw std::logic_error("AvZ2 state/action requires an observed active frame callback");
     }
@@ -1023,10 +1236,29 @@ struct Runtime {
                 std::rethrow_exception(task->coroutine.handle.promise().failure);
         });
     }
+#ifdef PVZ_NEXT_STRICT_AUTHOR_COROUTINE
+    // Independent, ordered author awaits must not be merged by cell. Bound
+    // simultaneous live frames and launch churn independently. Ordinary mode
+    // remains unchanged. Fixed byte or instruction budgets are not implied.
+    static constexpr std::size_t maxAuthorTasks=1024;
+    static constexpr unsigned maxAuthorLaunchPerFrame=256;
+    long long authorLaunchFrame=-1;unsigned authorFrameLaunches=0;
+#endif
     template<class F> void launch(F&& f,std::shared_ptr<Connection> scope={}){
         if(!scope)scope=runningScope; // nested launches stay owned by the runner
         if(scope&&scope->stopped)return;
+#ifdef PVZ_NEXT_STRICT_AUTHOR_COROUTINE
+        if(stop)throw std::runtime_error("coroutine stopping");
+        if(authorLaunchFrame!=frameSerial){authorLaunchFrame=frameSerial;authorFrameLaunches=0;}
+        if(authorFrameLaunches>=maxAuthorLaunchPerFrame)throw std::runtime_error("bounded author coroutine launch rate");
+        if(tasks.size()>=maxAuthorTasks){
+            std::erase_if(tasks,[](const auto& t){return t->canceled()||!t->coroutine.handle||t->coroutine.handle.done();});
+            if(tasks.size()>=maxAuthorTasks)throw std::runtime_error("bounded author live coroutine capacity");
+        }
+        ++authorFrameLaunches;
+#else
         if(stop||tasks.size()>=128)throw std::runtime_error("coroutine limit or stopping");
+#endif
         auto owner=std::make_shared<std::decay_t<F>>(std::forward<F>(f));
         auto co=withScope(scope,[&]{return (*owner)();});
         auto task=std::make_shared<Task>(Task{owner,std::move(co),frameSerial+1,scope,bool(scope)});
@@ -1095,6 +1327,7 @@ struct Runtime {
         while(receipts.size()>256)receipts.erase(receipts.begin());
         // A successful ordinary click may consume a transient card/plant.
         // This is exactly the terminal native result, not a pointer identity.
+        if(result=="planted")rememberMaintenanceCard(raw,{{row,col}},id);
         return result=="planted";
     }
     struct HeldRemovalResult {
@@ -1143,7 +1376,8 @@ struct Runtime {
         if(row<1||row>current->main.Rows()||col<1||col>9)throw std::invalid_argument("invalid operation grid");
         if(issued>=16||pending.size()>=256||serial==LLONG_MAX)throw std::runtime_error("frame operation/pending limit");
         ++issued;pending.insert(++serial);
-        if(verb=="card")recordEffectCard(type,row,col,serial);
+        if(verb=="card"){recordEffectCard(type,row,col,serial);rememberMaintenanceCard(type,{{row,col}},serial);}
+        else if(verb=="shovel")rememberMaintenanceTouch({row,col},serial);
         *out<<"OP "<<serial<<' '<<verb;
         if(verb=="card")*out<<' '<<type<<' '<<row<<' '<<col;
         else{*out<<' '<<row<<' '<<col;if(type>=0)*out<<' '<<type;}
@@ -1154,6 +1388,7 @@ struct Runtime {
         if(stop||issued>=16||pending.size()>=256||serial==LLONG_MAX||cell.row<1||cell.row>current->main.Rows()||cell.col<1||cell.col>9||
            plantType<0||plantType>=48||identity<0)throw std::invalid_argument("invalid identity-bound coffee request");
         ++issued;pending.insert(++serial);
+        rememberMaintenanceCard(35,{cell},serial);
         if(plantEffectsEnabled&&ashType(plantType))effectIntents.push_back({plantType,cell.row,cell.col,identity,current->tick,serial,0});
         *out<<"OP "<<serial<<" coffeeid "<<cell.row<<' '<<cell.col<<' '<<plantType<<' '<<identity<<'\n';
         return serial;
@@ -1238,7 +1473,7 @@ struct Runtime {
         std::set<std::pair<int,int>> seen;
         for(auto g:cells)if(g.row<1||g.row>current->main.Rows()||g.col<1||g.col>9||!seen.emplace(g.row,g.col).second)
             throw std::invalid_argument("invalid or repeated card alternative");
-        ++issued;pending.insert(++serial);*out<<"OP "<<serial<<" cardany "<<code;
+        ++issued;pending.insert(++serial);rememberMaintenanceCard(code,cells,serial);*out<<"OP "<<serial<<" cardany "<<code;
         for(auto g:cells)*out<<' '<<g.row<<' '<<g.col;
         *out<<'\n';
     }
@@ -1266,7 +1501,7 @@ struct Runtime {
         // No old frame is presented as current during exit hooks. Cancel
         // owned timers and coroutines before user cleanup observes the event.
         for(auto& c:connections)c->stopped=true;
-        connections.clear();tasks.clear();current.reset();anchors.clear();
+        connections.clear();tasks.clear();current.reset();anchors.clear();maintenanceIntents.clear();
         finishedFight=true;observedExitReason=std::move(reason);
         inPrivateExitHook=true;
         try{dispatchHooks(HookEvent::ExitFight);}catch(...){inPrivateExitHook=false;terminalObservation.reset();throw;}
@@ -1302,7 +1537,9 @@ struct Runtime {
             stream<<"RELOAD_CANCEL "<<reloadCancelKey<<'\n'<<std::flush;
             stop=true;return;
         }
-        ++frameSerial;runningCallback=true;
+        ++frameSerial;
+        std::erase_if(maintenanceIntents,[this](const auto& a){return a.frame<frameSerial&&!pending.contains(a.request);});
+        runningCallback=true;
         try {
             if(!enteredFight){
                 enteredFight=true;
@@ -1365,7 +1602,10 @@ inline void (*resetLegacyDefaults)()=nullptr;
 inline Runtime runtime;
 inline Runtime& r(){return runtime;}
 inline const ASeed& liveSeedSlot(int slot,int expectedCard){
-    const auto& rt=r();rt.requireFrame();
+    auto& rt=r();rt.requireFrame();
+#ifdef PVZ_NEXT_STRICT_AUTHOR_FRESH_SEEDCD
+    rt.refreshAuthorLegality();
+#endif
     for(const auto& value:rt.current->seeds)if(value.Index()==slot){
         if(value.CardType()!=expectedCard)throw std::logic_error("observed seed slot changed identity");
         return value;
@@ -1435,8 +1675,17 @@ inline int RemainingCooldown(APlantType type){
 namespace AvZNext {
 namespace Detail {
 inline std::optional<std::string> previewRoster;
+inline std::optional<int> startupFieldScene;
+struct RandomRosterChooserContext {int scene;long long boardSession;int round;long long epoch,ticket;};
+inline std::optional<RandomRosterChooserContext> startupFieldContext;
+// Retained only for validating continuation of the same worker; never a source of next-round field data.
+inline std::optional<RandomRosterChooserContext> priorRandomFieldContext;
+
 inline std::optional<int> privateScenarioRound,privateStartupSun;
 inline std::optional<int> privateScopedModsIntent;
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PERFORMANCE
+inline std::optional<bool> authorImprovePerformanceIntent;
+#endif
 inline bool privateWavelengthEnabled=false;
 inline std::vector<std::pair<int,int>> privateWavelengthIntent;
 struct PrivateRosterLimit {int wave,type;std::string op;int count;bool operator==(const PrivateRosterLimit&)const=default;};
@@ -1476,7 +1725,13 @@ inline int PrivateStartupRound(){
     return *Detail::privateScenarioRound;
 }
 inline void DeclarePrivateScopedMods(int mask){
-    if(!Detail::privateScenarioRound||Detail::r().started||Detail::privateScopedModsIntent||mask<0||mask>7)
+    if(!Detail::privateScenarioRound||Detail::r().started||Detail::privateScopedModsIntent||mask<0||
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PERFORMANCE
+       mask>31
+#else
+       mask>7
+#endif
+    )
         throw std::logic_error("private scenario scoped modifier declaration refused");
     Detail::privateScopedModsIntent=mask;
 }
@@ -1602,6 +1857,38 @@ inline void CheckV2RosterRegistration(const std::vector<int>& ts){
         throw std::invalid_argument("unsupported AvZ2 exact roster type for ordinary NEXT scenario");
 }
 }
+// Scope: approved native ordinary exact-roster startup, no game mutation by this helper.
+namespace AvZNext {
+inline Detail::RandomRosterChooserContext GetRandomRosterChooserContext(){
+    using namespace Detail;
+    if(!liveExactRosterEnabled||!startupFieldContext||!previewRoster||r().started||r().runningCallback)
+        throw std::logic_error("random roster context requires approved native chooser v2");
+    return *startupFieldContext;
+}
+}
+inline std::vector<int> ACreateRandomTypeList(const std::vector<int>& required={},const std::vector<int>& banned={}){
+    using namespace AvZNext::Detail;
+    if(!liveExactRosterEnabled||!previewRoster||!startupFieldScene||r().started||r().runningCallback)
+        throw std::logic_error("random roster list requires --random-roster-list and ordinary exact startup");
+    const int scene=*startupFieldScene;
+    if(scene<2||scene>4)throw std::logic_error("random roster list requires current native pool/fog/roof chooser");
+    const std::array<int,22> universe{0,2,3,4,5,6,7,8,11,12,14,15,16,17,18,20,21,22,23,32,-1,-2};
+    std::set<int> wanted{0},excluded;
+    if(scene==4){excluded.insert(11);excluded.insert(14);excluded.insert(8);excluded.insert(17);}
+    auto ordinary=[&](int t){return t>=0&&std::find(universe.begin(),universe.end(),t)!=universe.end();};
+    for(int t:required){if(!ordinary(t)||excluded.contains(t))throw std::invalid_argument("required zombie type is unavailable");wanted.insert(t);}
+    for(int t:banned){if(!ordinary(t)||wanted.contains(t))throw std::invalid_argument("contradictory/unsupported banned zombie");excluded.insert(t);}
+    if(!wanted.contains(2)&&!wanted.contains(5)){
+        if(excluded.contains(2)&&excluded.contains(5))throw std::invalid_argument("natural roster needs conehead or newspaper");
+        wanted.insert(excluded.contains(2)?5:excluded.contains(5)?2:aRandom.Integer(5)?2:5);
+    }
+    if(wanted.size()>11)throw std::invalid_argument("natural roster permits at most 11 types");
+    std::vector<int> candidates,result(wanted.begin(),wanted.end());
+    for(int t:universe)if(!wanted.contains(t)&&!excluded.contains(t))candidates.push_back(t);
+    auto count=std::min(11-wanted.size(),candidates.size());
+    while(count--){auto i=static_cast<std::size_t>(aRandom.Integer(candidates.size()));int t=candidates[i];candidates.erase(candidates.begin()+i);if(t>=0)result.push_back(t);}
+    return result;
+}
 inline void ASetWaveZombies(int wave,const std::vector<int>& types){
     AvZNext::CheckV2RosterRegistration(types);
     if(wave<1||wave>20)throw std::out_of_range("AvZ2 wave outside 1..20");
@@ -1696,14 +1983,35 @@ inline void AWaitForFight(){
 inline APlantArray AMainObject::PlantArray()const{
     auto& r=AvZNext::Detail::r();r.requireFrame();
     if(this!=&r.current->main)throw std::logic_error("plant array must originate from the current frame main object");
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+    throw std::logic_error("original sparse array proof unavailable; cannot present NEXT dense List as original PlantArray");
+#else
     if(r.current->originalPlantLookup)return APlantArray(r.current->ScriptPlants(),r.current->epoch,r.current->tick);
     return APlantArray(r.current->plants);
+#endif
 }
 inline AZombieArray AMainObject::ZombieArray()const{
     auto& r=AvZNext::Detail::r();r.requireFrame();
     if(this!=&r.current->main)throw std::logic_error("zombie array must originate from the current observed frame");
     return AZombieArray(r.current->ScriptZombies(),r.current->ScriptZombiesComplete());
 }
+#ifdef PVZ_NEXT_STRICT_AUTHOR_LEGALITY
+inline int AMainObject::Sun()const{
+    auto& r=AvZNext::Detail::r();
+    if(r.current && &r.current->main==this && r.runningCallback && r.issued){
+        r.refreshAuthorLegality();return r.strictObservedSun;
+    }
+    return sun_; // Initial held frame or an immutable snapshot outside a callback.
+}
+#endif
+#ifdef PVZ_NEXT_STRICT_AUTHOR_FRESH_SEEDCD
+inline ASeedArray AMainObject::SeedArray()const{
+    auto& rt=AvZNext::Detail::r();rt.requireFrame();
+    if(&rt.current->main!=this)throw std::logic_error("stale seed array owner");
+    rt.refreshAuthorLegality();
+    return ASeedArray(rt.current->seeds,rt.current->epoch,rt.current->tick);
+}
+#endif
 inline int AMainObject::SurvivalRound()const{
     auto& q=AvZNext::Detail::r();q.requireFrame();
     if(this!=&q.current->main||!q.current->survivalRound)
@@ -1841,8 +2149,16 @@ inline ATime ANowDelayTime(int delay){
 }
 inline bool ACoroutine::promise_type::Awaiter::await_ready()const{
     auto& r=AvZNext::Detail::r();r.requireFrame();
-    return spec.kind==AvZNext::Detail::Wait::FramePredicate
-      ?spec.predicate():r.timeStatus(spec.time)==AvZNext::Detail::Runtime::Status::Due;
+    if(spec.kind==AvZNext::Detail::Wait::FramePredicate)return spec.predicate();
+    const auto status=r.timeStatus(spec.time);
+#ifdef PVZ_NEXT_STRICT_AUTHOR_COROUTINE
+    // Upstream __AWait::await_ready() returns true on registration at an
+    // already passed deadline. No sampled tick is synthesized.
+    if(status==AvZNext::Detail::Runtime::Status::Missed){
+        std::fputs("NEXT author coroutine: deadline already passed at registration\n",stderr);return true;
+    }
+#endif
+    return status==AvZNext::Detail::Runtime::Status::Due;
 }
 inline ACoroutine::promise_type::Awaiter ACoroutine::promise_type::await_transform(int delay){return await_transform(ANowDelayTime(delay));}
 inline void ABackToMain(bool save=true){
@@ -1853,6 +2169,17 @@ inline void ABackToMain(bool save=true){
 // not an original rejection reason and never equal to NIL.
 class AAsm {
 public:
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PERFORMANCE
+    // The pinned source requests this before fight start. The host negotiates
+    // both actual native optimization intents together before any fight.
+    // Non-startup toggles remain outside this compatibility surface.
+    static void SetImprovePerformance(bool enabled){
+        auto& r=AvZNext::Detail::r();
+        if(!AvZNext::Detail::privateScenarioRound||r.started||AvZNext::Detail::privateScopedModsIntent)
+            throw std::logic_error("author performance request outside startup scope");
+        AvZNext::Detail::authorImprovePerformanceIntent=enabled;
+    }
+#endif
     enum Mode { ADVENTURE=0,SURVIVAL_NORMAL_STAGE_1=1,SURVIVAL_NORMAL_STAGE_2=2,SURVIVAL_NORMAL_STAGE_3=3,SURVIVAL_NORMAL_STAGE_4=4,SURVIVAL_NORMAL_STAGE_5=5,
       SURVIVAL_HARD_STAGE_1=6,SURVIVAL_HARD_STAGE_2=7,SURVIVAL_HARD_STAGE_3=8,SURVIVAL_HARD_STAGE_4=9,SURVIVAL_HARD_STAGE_5=10,
       SURVIVAL_ENDLESS_STAGE_1=11,SURVIVAL_ENDLESS_STAGE_2=12,SURVIVAL_ENDLESS_STAGE_3=13,SURVIVAL_ENDLESS_STAGE_4=14,SURVIVAL_ENDLESS_STAGE_5=15 };
@@ -1865,6 +2192,9 @@ public:
     static int GetPlantRejectType(int cardType,int row,int col){
         auto& r=AvZNext::Detail::r();
         if(!r.current)return UNAVAILABLE;
+#ifdef PVZ_NEXT_STRICT_AUTHOR_LEGALITY
+        r.refreshAuthorLegality();
+#endif
         const auto& f=*r.current;
         if(row<0||row>=f.main.Rows()||col<0||col>=9)return NOT_HERE;
         if(cardType<0||cardType>=48)return UNAVAILABLE;
@@ -1890,7 +2220,14 @@ inline int AGetSeedIndex(int type,bool imitator=false){
 inline const ASeed* AGetSeedPtr(int type,bool imitator=false){
     auto& r=AvZNext::Detail::r();int index=AGetSeedIndex(type,imitator);
     if(index<0)return nullptr;
-    for(auto& s:r.current->seeds)if(s.Index()==index)return &s;
+    for(auto& s:r.current->seeds)if(s.Index()==index){
+#ifdef PVZ_NEXT_STRICT_AUTHOR_FRESH_SEEDCD
+        const int card=s.CardType();
+        return r.borrowSeed(index,card,r.current->epoch,r.current->tick);
+#else
+        return &s;
+#endif
+    }
     return nullptr;
 }
 // 241030 card-name aliases over current visible seed view; no native pointer.
@@ -1919,9 +2256,20 @@ inline int AGetSeedSunVal(const ASeed* seed){
     for(const auto& owner:rt.borrowedSeeds)if(owner.get()==seed)return AGetSeedSunVal(*owner);
     throw std::logic_error("unbound seed pointer; use current observed view or owned value reference");
 }
-inline bool AIsSeedUsable(APlantType type){if(type==AIMITATOR)return false;auto s=AGetSeedPtr(type);return s&&s->CanPickUp();}
+inline bool AIsSeedUsable(APlantType type){
+    if(type==AIMITATOR)return false;
+    auto s=AGetSeedPtr(type);if(!s)return false;
+#ifdef PVZ_NEXT_STRICT_AUTHOR_LEGALITY
+    auto& r=AvZNext::Detail::r();r.refreshAuthorLegality();
+    if(r.issued!=0)return r.strictReady.at(s->Index());
+#endif
+    return s->CanPickUp();
+}
 inline bool AIsSeedUsable(const ASeed* seed){return seed&&seed->CanPickUp();}
 namespace AvZNext::Detail {
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+#include "held-author-plants.inc"
+#endif
 inline bool originalPlantSupportLayer(int type){
     return type==APUMPKIN||type==AFLOWER_POT||type==ALILY_PAD||type==ACOFFEE_BEAN;
 }
@@ -1967,6 +2315,10 @@ inline APlant* PublicPlantPtr(int row,int col,int type=-1){
 }
 inline int AGetPlantIndex(int row,int col,int type=-1){
     auto& rt=AvZNext::Detail::r();rt.requireFrame();auto& f=*rt.current;
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+    (void)f;const auto answer=AvZNext::Detail::authorFindPlant(row,col,type);
+    return answer.sign<0?answer.sign:AvZNext::Detail::requireOriginalArraySlot(answer.id);
+#else
     if(!f.originalFullPlantView)return AvZNext::Detail::PublicPlantIndex(row,col,type);
     using AvZNext::Detail::originalPlantSupportLayer;
     for(std::size_t i=0;i<f.originalFullPlants.size();++i){
@@ -1978,14 +2330,23 @@ inline int AGetPlantIndex(int row,int col,int type=-1){
         if(!support&&!originalPlantSupportLayer(type))return -2;
     }
     return -1;
+#endif
 }
 inline APlant* AGetPlantPtr(int row,int col,int type=-1){
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+    const auto v=AvZNext::Detail::authorFindPlant(row,col,type);
+    return v.sign<0?nullptr:AvZNext::Detail::authorPlantProxy(v.id);
+#else
     auto& r=AvZNext::Detail::r();int i=AGetPlantIndex(row,col,type);
     return i<0?nullptr:&r.current->ScriptPlants()[static_cast<std::size_t>(i)];
+#endif
 }
 inline std::vector<int> AGetPlantIndices(const std::vector<AGrid>& grids,int type){
     if(grids.empty())return {};
     auto& r=AvZNext::Detail::r();r.requireFrame();auto& f=*r.current;
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+    (void)f;std::vector<int> exact;for(const auto& g:grids){auto v=AvZNext::Detail::authorFindPlant(g.row,g.col,type,true);exact.push_back(v.sign<0?v.sign:AvZNext::Detail::requireOriginalArraySlot(v.id));}return exact;
+#else
     std::vector<int> indices(grids.size(),-1);
     if(!f.originalPlantLookup){for(std::size_t j=0;j<grids.size();++j)indices[j]=AGetPlantIndex(grids[j].row,grids[j].col,type);return indices;}
     // Batch semantics are distinct: each matching native row overwrites all
@@ -2002,14 +2363,19 @@ inline std::vector<int> AGetPlantIndices(const std::vector<AGrid>& grids,int typ
         for(std::size_t j=0;j<grids.size();++j)if(p.Row()+1==grids[j].row&&p.Col()+1==grids[j].col)indices[j]=status;
     }
     return indices;
+#endif
 }
 inline void AGetPlantIndices(const std::vector<AGrid>& grids,int type,std::vector<int>& out){out=AGetPlantIndices(grids,type);}
 inline std::vector<APlant*> AGetPlantPtrs(const std::vector<AGrid>& grids,int type){
     if(grids.empty())return {};
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+    std::vector<APlant*> ptrs;for(const auto& g:grids){auto v=AvZNext::Detail::authorFindPlant(g.row,g.col,type,true);ptrs.push_back(v.sign<0?nullptr:AvZNext::Detail::authorPlantProxy(v.id));}return ptrs;
+#else
     auto& r=AvZNext::Detail::r();const auto indices=AGetPlantIndices(grids,type);
     std::vector<APlant*> ptrs;ptrs.reserve(indices.size());
     for(int i:indices)ptrs.push_back(i<0?nullptr:&r.current->ScriptPlants().at(static_cast<std::size_t>(i)));
     return ptrs;
+#endif
 }
 inline void AGetPlantPtrs(const std::vector<AGrid>& grids,int type,std::vector<APlant*>& out){out=AGetPlantPtrs(grids,type);}
 inline bool AIsZombieExist(int type=-1,int row=-1){
@@ -2045,6 +2411,9 @@ template<class T> class AAliveFilter {
         }else static_assert(std::same_as<T,APlant>||std::same_as<T,AZombie>||std::same_as<T,APlaceItem>||std::same_as<T,ASeed>,"observable entity kinds only");
     }
     template<class Visit> void each(Visit&& visit)const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if constexpr(std::same_as<T,APlant>){for(auto* p:AvZNext::Detail::authorPlantIteration()){if(!predicate||predicate(p))visit(p);}}else
+#endif
         for(auto& x:entities()){
             if constexpr(std::same_as<T,ASeed>){if(x.CardType()<0)continue;}
             if(!predicate||predicate(&x))visit(&x);
@@ -2056,10 +2425,16 @@ public:
         std::vector<T>* direct=nullptr;
         long long epoch=0;int tick=0;
         std::size_t index=0;
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        unsigned long long plantRevision=0;
+#endif
         friend class AAliveFilter;
         explicit Iterator(std::shared_ptr<const Selection> value):selection(std::move(value)),epoch(selection->epoch),tick(selection->tick){}
         Iterator(std::vector<T>& value,long long observedEpoch,int observedTick):direct(&value),epoch(observedEpoch),tick(observedTick){skipEmptySeeds();}
         void validate()const{
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+            if constexpr(std::same_as<T,APlant>)if(selection&&plantRevision!=AvZNext::Detail::authorPlantGeneration())throw std::logic_error("plant list changed during iteration; order not comparable");
+#endif
             if((selection||direct)&&!AvZNext::Detail::isCurrentObservation(epoch,tick))
                 throw std::logic_error("stale alive-filter iteration");
         }
@@ -2093,13 +2468,22 @@ public:
     bool Empty()const{return Size()==0;}
     std::size_t Size()const{std::size_t n=0;each([&](T*){++n;});return n;}
     Iterator begin()const{
-        auto& runtime=AvZNext::Detail::r();runtime.requireFrame();
+        auto& liveRuntime=AvZNext::Detail::r();liveRuntime.requireFrame();
         // Unfiltered ranges use an index into the already captured frame;
         // no heap allocation in the engine's frequent default filters.
-        if(!predicate)return Iterator{entities(),runtime.current->epoch,runtime.current->tick};
-        auto owned=std::make_shared<Selection>(Selection{runtime.current->epoch,runtime.current->tick,{}});
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+        if constexpr(std::same_as<T,APlant>){
+            auto selected=std::make_shared<Selection>(Selection{liveRuntime.current->epoch,liveRuntime.current->tick,{}});
+            each([&](T* p){selected->values.push_back(p);});
+            Iterator it{std::move(selected)};it.plantRevision=AvZNext::Detail::authorPlantGeneration();return it;
+        } else
+#endif
+        {
+        if(!predicate)return Iterator{entities(),liveRuntime.current->epoch,liveRuntime.current->tick};
+        auto owned=std::make_shared<Selection>(Selection{liveRuntime.current->epoch,liveRuntime.current->tick,{}});
         each([&](T* p){owned->values.push_back(p);});
         return Iterator{std::move(owned)};
+        }
     }
     Iterator end()const{return {};}
 };
@@ -2125,6 +2509,10 @@ inline long long ScheduleCard(const ATime& t,APlantType type,int row,int col){
 inline void ACard(APlantType type,int row,float col){
     if(!std::isfinite(col)||std::trunc(col)!=col||col<1||col>9)throw std::invalid_argument("card target must be an integer grid column");
     int n=static_cast<int>(type);if(n==48||n<0||n>88)throw std::invalid_argument("invalid named seed");
+#ifdef PVZ_NEXT_STRICT_AUTHOR_LEGALITY
+    // Original _CheckCard consults live readiness first; if false it does not click.
+    if(!AIsSeedUsable(type)){std::fprintf(stderr,"NEXT original ACard declined: seed %d not usable, no native click\n",n);return;}
+#endif
     AvZNext::Detail::r().emit("card",row,static_cast<int>(col),n>=49?n-1:n);
 }
 inline void ACard(int slot,int row,float col){
@@ -2699,14 +3087,35 @@ inline AConnectHandle AConnect(char key,F&& op){
         throw std::logic_error("key AConnect requires startup --board-keys --exact-sync");
     int code=static_cast<unsigned char>(key);if(code>='a'&&code<='z')code-=32;
     if(!((code>='A'&&code<='Z')||(code>='0'&&code<='9')))throw std::invalid_argument("only game-focused A-Z and 0-9 action keys");
+    if(rt.heldBoardKeys.contains(code))throw std::logic_error("cannot mix typed held and ordinary edges for one key");
     rt.subscribedBoardKeys.insert(code);
-    return AConnect([code]{const auto& runtime=AvZNext::Detail::r();
-        return runtime.current&&runtime.current->boardKeysAvailable&&runtime.current->boardKeys.contains(code);
+    return AConnect([code]{const auto& keyRuntime=AvZNext::Detail::r();
+        return keyRuntime.current&&keyRuntime.current->boardKeysAvailable&&keyRuntime.current->boardKeys.contains(code);
     },[code,fn=AvZNext::Detail::wrap(std::forward<F>(op))]()mutable{
-        auto& runtime=AvZNext::Detail::r();
-        struct KeyScope{int& slot;int saved;~KeyScope(){slot=saved;}} scope{runtime.activeMouseKey,runtime.activeMouseKey};
-        runtime.activeMouseKey=code;fn();
+        auto& keyRuntime=AvZNext::Detail::r();
+        struct KeyScope{int& slot;int saved;~KeyScope(){slot=saved;}} scope{keyRuntime.activeMouseKey,keyRuntime.activeMouseKey};
+        keyRuntime.activeMouseKey=code;fn();
     });
+}
+// AvZ 241030 AKey uses an unsigned virtual-key code, not a text character.
+using AKey=std::uint32_t;
+// Narrow portable source bridge: only startup board-focus A-Z/0-9 key edges.
+// No global/menu keyboard listener, private memory or native key injection.
+// The original GLOBAL/priority overload has no equivalent here.
+template<class K,class F> requires std::same_as<std::remove_cvref_t<K>,AKey> && std::is_invocable_v<F>
+inline AConnectHandle AConnect(K&& key,F&& op){
+    // Validate before narrowing; e.g. 0x14b must not accidentally bind 'K'.
+    // Lowercase virtual-key values are not the A-Z virtual-key codes.
+    if(!((key>='A'&&key<='Z')||(key>='0'&&key<='9')))
+        throw std::invalid_argument("AKey only supports startup game-focused A-Z and 0-9 virtual-key codes");
+    auto& rt=AvZNext::Detail::r();
+    if(!rt.boardKeysEnabled||rt.started||rt.runningCallback)
+        throw std::logic_error("AKey AConnect requires startup --board-keys --exact-sync");
+    if(rt.subscribedBoardKeys.contains(static_cast<int>(key)))
+        throw std::logic_error("AKey duplicate startup binding; explicit unique keys required");
+    auto handle=AConnect(static_cast<char>(key),std::forward<F>(op));
+    if(rt.keyPressEnabled)rt.heldBoardKeys.insert(static_cast<int>(key));
+    return handle;
 }
 inline std::pair<int,int> AObservedMouseCell(){
     auto& rt=AvZNext::Detail::r();rt.requireFrame();
@@ -2722,6 +3131,7 @@ inline void ASetReloadCancelKey(char key='C'){
        !rt.boardKeysEnabled||rt.started||rt.runningCallback||rt.reloadCancelKey>=0||
        rt.reloadCancelExpected!=code||!((code>='A'&&code<='Z')||(code>='0'&&code<='9')))
         throw std::logic_error("reload cancellation requires authorized startup close key and non-NONE reload mode");
+    if(rt.heldBoardKeys.contains(code))throw std::logic_error("reload key cannot be a typed held key");
     rt.reloadCancelKey=code;rt.subscribedBoardKeys.insert(code);
 }
 inline int AMouseRow(){return AObservedMouseCell().first;}
@@ -2771,7 +3181,15 @@ inline void AAssumeWavelength(int wave,int length){AAssumeWavelength({ATime(wave
 
 // Explicit effect verification migration: never change an activation timer.
 // Requires an actual ordinary ash card/coffee intent in the current frame.
+#ifdef PVZ_NEXT_STRICT_AUTHOR_ASH
+namespace AvZNext { inline void StrictAuthorObservedAshTime(APlantType,int); }
+#endif
 inline void ASetPlantActiveTime(APlantType type,int delay){
+#ifdef PVZ_NEXT_STRICT_AUTHOR_ASH
+    // Strict port is compile-time opt-in. Native pre-existing consent/scope checks
+    // still apply, and no game-memory layout or external process writes are used.
+    if(type==AICE_SHROOM||type==ADOOM_SHROOM){AvZNext::StrictAuthorObservedAshTime(type,delay);return;}
+#endif
     auto& r=AvZNext::Detail::r();r.requireFrame();
     if(!r.plantEffectsEnabled)throw std::logic_error("ASetPlantActiveTime requires --plant-effects --exact-sync; forced native timing unsupported");
     if(!r.ashType(type)||delay<1||delay>1000||r.current->tick>INT_MAX-delay-2)
@@ -2853,10 +3271,10 @@ inline auto SelectOriginalAshPlacement(Runtime& r,Matches&& matches){
     }
     return chosen;
 }
-inline void OriginalAshTimingWire(const Runtime::RecentAshPlacement& intent,int target,bool registerOnly){
+inline bool OriginalAshTimingWire(const Runtime::RecentAshPlacement& intent,int target,bool registerOnly,bool uniqueSelection=false,bool sameFrame=false){
     auto& r=Detail::r();r.requireFrame();
     if(!r.out)throw std::logic_error("original ash timing requires native host");
-    *r.out<<(registerOnly?"ASH_TIMING_REGISTER ":"ASH_TIMING_APPLY ")
+    *r.out<<(registerOnly?(sameFrame?"ASH_TIMING_REGISTER_SAME ":"ASH_TIMING_REGISTER "):uniqueSelection?"ASH_TIMING_APPLY_UNIQUE ":"ASH_TIMING_APPLY ")
         <<intent.request<<' '<<intent.type<<' '<<intent.row<<' '<<intent.col<<' '<<intent.identity<<' '<<target<<'\n'<<std::flush;
     std::string text,tag,status,extra;long long req;int tick,before,after;
     if(!std::getline(std::cin,text)||text.size()>180)throw std::runtime_error("missing original ash timing result");
@@ -2868,11 +3286,28 @@ inline void OriginalAshTimingWire(const Runtime::RecentAshPlacement& intent,int 
         if(status!="registered"||before<95||before>100||before!=after)
             throw std::runtime_error("native original ash registration refused");
     }else{
-        if(status=="outside-tolerance"&&before==after&&(before<7||before>13))
-            throw std::runtime_error("native original ash timer correction refused; outside 3cs, unchanged");
+        if(status=="outside-tolerance"&&before==after&&before>=0&&before<=10000&&
+           (before<7||before>13)&&tick==target-10){
+            std::fprintf(stderr,"NEXT original ash timing: exceeds 3cs, unchanged (countdown %d)\n",before);
+            return false;
+        }
         if(status!="corrected"||before<7||before>13||after!=10||tick!=target-10)
             throw std::runtime_error("invalid native original ash timer correction proof");
     }
+    return true;
+}
+// Registration reserves only an actual witnessed ordinary placement. It does
+// NOT choose the state-2 slot. The private host must resolve that at target-10.
+inline const APlant& ObservedAuthorAshIdentity(const Frame& f,APlantType type,int identity) {
+    if(!f.originalFullPlantView||identity<0)throw std::logic_error("strict ash requires complete original plant view and placement proof");
+    const APlant* candidate=nullptr;
+    for(const auto& p:f.originalFullPlants)if(p.Id()==identity){
+        if(candidate||p.Type()!=type)throw std::logic_error("strict ash: ambiguous or changed plant identity");
+        candidate=&p;
+    }
+    if(!candidate||candidate->Hp()<=0||candidate->IsSleeping())
+        throw std::logic_error("strict ash: missing or inactive source target; no timing correction attempted");
+    return *candidate;
 }
 }
 // Compatibility wait for the original converter's two ordinary, immediately
@@ -2910,7 +3345,7 @@ inline bool OriginalObservedAshPlacementReady(APlantType type,AGrid cell){
     };
     return uniqueIdentity(f.plants)&&uniqueIdentity(f.originalFullPlants);
 }
-inline void VerifyRecentAshEffectImpl(APlantType type,int row,int col,int delay,bool correct){
+inline void VerifyRecentAshEffectImpl(APlantType type,int row,int col,int delay,bool correct,bool strictSelector=false){
     auto& r=Detail::r();r.requireFrame();
     if(!r.plantEffectsEnabled||!r.current->plantEffectsAvailable)
         throw std::logic_error("observed ash verification requires native --plant-effects --exact-sync");
@@ -2939,6 +3374,12 @@ inline void VerifyRecentAshEffectImpl(APlantType type,int row,int col,int delay,
     if(visibleMatches!=1||currentId!=it->identity)
         throw std::logic_error("observed ash identity no longer uniquely present");
     const int called=r.current->tick,target=called+delay;
+    if(strictSelector){
+        const auto* ack=AvZNext::Ack(it->request);
+        if(!it->previouslyEmpty||!ack||ack->result!="planted"||ack->observedTick!=it->tick)
+            throw std::logic_error("strict ash requires terminal ordinary planted ACK for the selected identity");
+        if(it->consumed)throw std::logic_error("strict ash: repeated scheduling semantics not proven");
+    }
     if(it->consumed){
         if(correct && it->correctedEpoch==r.current->epoch && it->correctedCall==called &&
            it->correctedTarget==target && r.effectVerifications.contains(it->request))return;
@@ -2947,16 +3388,24 @@ inline void VerifyRecentAshEffectImpl(APlantType type,int row,int col,int delay,
     const auto intent=*it;
     if(!r.effectVerifications.insert(intent.request).second)throw std::logic_error("duplicate effect verification");
     try{
-        auto corrected=std::make_shared<bool>(false);
+        // 0 pending, 1 original correction observed, -1 native refused and did not
+        // mutate. Upstream logs out-of-tolerance and continues; it does not abort.
+        auto corrected=std::make_shared<int>(0);
         if(correct){
             Detail::OriginalAshTimingWire(intent,target,true);
-            AConnect(ANowDelayTime(delay-10),[intent,target,corrected]{
-                Detail::OriginalAshTimingWire(intent,target,false);*corrected=true;
+            AConnect(ANowDelayTime(delay-10),[intent,target,corrected,strictSelector]{
+                if(strictSelector){
+                    const auto& p=Detail::ObservedAuthorAshIdentity(*Detail::r().current,static_cast<APlantType>(intent.type),intent.identity);
+                    if(p.Id()!=intent.identity||p.Row()!=intent.row-1||p.Col()!=intent.col-1)
+                        throw std::logic_error("strict ash: upstream selector does not resolve to originally acknowledged plant");
+                }
+                *corrected=Detail::OriginalAshTimingWire(intent,target,false,strictSelector)?1:-1;
             });
         }
         AConnect(ANowDelayTime(1),[intent,called,target,correct,corrected]() -> bool {
             auto& rt=Detail::r();const int now=rt.current->tick;
             constexpr int tolerance=3;
+            if(correct&&*corrected<0){rt.effectVerifications.erase(intent.request);return false;}
             for(const auto& e:rt.current->plantEffects){
                 if(e.identity!=intent.identity||e.type!=intent.type||e.row!=intent.row||e.col!=intent.col)continue;
                 const int delta=e.tick-target;
@@ -2976,6 +3425,160 @@ inline void VerifyRecentAshEffectImpl(APlantType type,int row,int col,int delay,
         if(correct){it->correctedEpoch=r.current->epoch;it->correctedCall=called;it->correctedTarget=target;}
         it->consumed=true;
     }catch(...){r.effectVerifications.erase(intent.request);throw;}
+}
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+// Same-frame CheckPlant sees an actual owner at t. Register at t+1 only
+// with an exact ordinary-card/identity proof and preserve t+100. The native
+// controller still owns its original bounded correction and deadline.
+inline bool ObserveSameFrameAuthorAsh(APlantType type,int delay){
+    auto& rt=Detail::r();rt.requireFrame();
+    auto& f=*rt.current;int t=f.tick;long long epoch=f.epoch;
+    auto fresh=[&](const auto& v){return v.type==type&&v.tick==t;};
+    auto& recent=rt.recentAshPlacements;
+    if(std::none_of(recent.begin(),recent.end(),fresh))return false;
+    const char* permission=std::getenv("PVZ_AVZ2_ORIGINAL_ASH_TIMING");
+    if(!permission||std::string_view(permission)!="1"||delay!=100||t>INT_MAX-104||
+       !rt.plantEffectsEnabled||!f.plantEffectsAvailable||!f.originalFullPlantView||
+       (type!=AICE_SHROOM&&type!=ADOOM_SHROOM)||std::count_if(recent.begin(),recent.end(),fresh)!=1)
+        throw std::logic_error("unreviewed or ambiguous same-tick ash");
+    auto intent=*std::find_if(recent.begin(),recent.end(),fresh);
+    if(!intent.previouslyEmpty||intent.examined||intent.consumed||intent.request<=0)
+        throw std::logic_error("same-tick ash missing unconsumed ordinary card intent");
+    auto query=Detail::authorFindPlant(intent.row,intent.col,type);
+    if(query.sign<0||query.id<0)throw std::logic_error("same-tick ash missing real held owner");
+    intent.identity=query.id;
+    const auto& live=Detail::authorPlantValue(epoch,intent.identity,type,intent.row-1,intent.col-1);
+    if(live.Hp()<=0||live.IsSleeping()||!rt.effectVerifications.insert(intent.request).second)
+        throw std::logic_error("same-tick ash inactive or already scheduled");
+    const int goal=t+delay;
+    auto verified=std::make_shared<int>(0);
+    try{
+        AConnect(ANowDelayTime(1),[=](){
+            auto& r=Detail::r();const auto* ack=AvZNext::Ack(intent.request);
+            if(r.current->epoch!=epoch||r.current->tick!=t+1||!ack||ack->result!="planted"||ack->observedTick!=t)
+                throw std::logic_error("same-tick ash not confirmed at next native tick");
+            auto it=std::find_if(r.recentAshPlacements.begin(),r.recentAshPlacements.end(),[&](const auto& x){return x.request==intent.request;});
+            if(it==r.recentAshPlacements.end()||!it->examined||it->consumed||it->identity!=intent.identity)
+                throw std::logic_error("same-tick ash ACK does not prove original owner");
+            const auto& p=Detail::ObservedAuthorAshIdentity(*r.current,type,intent.identity);
+            if(p.Row()!=intent.row-1||p.Col()!=intent.col-1)throw std::logic_error("same-tick ash owner moved");
+            Detail::OriginalAshTimingWire(intent,goal,true,true,true);
+            it->consumed=true;*verified=1;
+        });
+        AConnect(ANowDelayTime(delay-10),[=](){
+            auto& r=Detail::r();
+            if(*verified!=1||r.current->epoch!=epoch||r.current->tick!=goal-10||!r.out)
+                throw std::logic_error("unverified or overdue held ash observation");
+            const auto& p=Detail::ObservedAuthorAshIdentity(*r.current,type,intent.identity);
+            if(p.Row()!=intent.row-1||p.Col()!=intent.col-1)throw std::logic_error("expired same-tick ash owner");
+            if(!Detail::OriginalAshTimingWire(intent,goal,false,true)){
+                *verified=-1;r.effectVerifications.erase(intent.request);return;
+            }
+            *verified=2;
+        });
+        AConnect(ANowDelayTime(1),[=]() -> bool{
+            auto& r=Detail::r();if(*verified<0)return false;
+            if(r.current->epoch!=epoch)throw std::logic_error("ash effect epoch changed");
+            for(const auto& fx:r.current->plantEffects)if(fx.identity==intent.identity){
+                if(*verified!=2||fx.type!=type||fx.row!=intent.row||fx.col!=intent.col||fx.tick!=goal-1||r.current->tick!=goal)
+                    throw std::logic_error("same-tick ash native effect mismatched original target");
+                r.effectVerifications.erase(intent.request);return false;
+            }
+            if(r.current->tick>=goal)throw std::logic_error("same-tick ash native effect absent at original target");
+            return true;
+        });
+    }catch(...){rt.effectVerifications.erase(intent.request);throw;}
+    return true;
+}
+#endif
+// A late lookup can legitimately become visible only after another original
+// slot disappears. Retain proof and schedule the original delayed selection.
+// Independently authorized native delayed selection may correct only within 3cs.
+inline bool DelayedStrictAuthorObservedAshTime(APlantType type,int delay){
+    auto& r=Detail::r();r.requireFrame();auto& f=*r.current;
+    const char* enabled=std::getenv("PVZ_AVZ2_ORIGINAL_ASH_TIMING");
+    if(!enabled||std::string_view(enabled)!="1"||delay!=100||!r.out||
+       f.tick>INT_MAX-100||!r.plantEffectsEnabled||!f.plantEffectsAvailable||!f.originalFullPlantView||
+       (type!=AICE_SHROOM&&type!=ADOOM_SHROOM))
+       throw std::logic_error("delayed ash requires dedicated original held effects");
+    auto eligible=[&](const auto& q){const auto age=f.tick-q.tick;
+        if(!(q.type==type&&age>3&&age<=120&&q.examined&&q.previouslyEmpty&&!q.consumed&&q.identity>=0))return false;
+        return std::count_if(f.originalFullPlants.begin(),f.originalFullPlants.end(),[&](const APlant& p){
+            return p.Id()==q.identity&&p.Type()==q.type&&p.Row()==q.row-1&&p.Col()==q.col-1&&p.Hp()>0&&!p.IsSleeping();
+        })==1;};
+    auto& placements=r.recentAshPlacements;
+    auto it=std::find_if(placements.begin(),placements.end(),eligible);
+    if(it==placements.end())return false;
+    if(std::count_if(placements.begin(),placements.end(),eligible)!=1)
+        throw std::logic_error("delayed ash: ambiguous ordinary placement proof");
+    const auto intent=*it;const auto* ack=AvZNext::Ack(intent.request);
+    if(!ack||ack->result!="planted"||ack->observedTick!=intent.tick)
+        throw std::logic_error("delayed ash: missing terminal planted receipt");
+    const auto& p=Detail::ObservedAuthorAshIdentity(f,type,intent.identity);
+    if(p.Row()!=intent.row-1||p.Col()!=intent.col-1)
+        throw std::logic_error("delayed ash: proved owner moved");
+    const long long epoch=f.epoch;const int called=f.tick,goal=called+delay;
+    auto wire=[intent,epoch,called,goal](bool registration){
+        auto& rt=Detail::r();rt.requireFrame();
+        const int now=rt.current->tick;
+        if(rt.current->epoch!=epoch||now!=(registration?called:goal-10)||!rt.out)
+            throw std::logic_error("delayed ash: stale epoch or due tick");
+        *rt.out<<(registration?"ASH_DELAYED_REGISTER ":"ASH_DELAYED_RESOLVE ")
+               <<intent.request<<' '<<intent.type<<' '<<intent.row<<' '<<intent.col<<' '
+               <<intent.identity<<' '<<goal<<'\n'<<std::flush;
+        std::string line,tag,status,extra;long long ep,rid;int at,id,count,after;
+        if(!std::getline(std::cin,line)||line.size()>180)throw std::runtime_error("missing delayed ash reply");
+        std::istringstream in(line);
+        if(!(in>>tag>>ep>>at>>rid>>status>>id>>count>>after)||in>>extra||tag!="ASH_DELAYED_RESULT"||
+           ep!=epoch||at!=now||rid!=intent.request)
+           throw std::runtime_error("invalid delayed ash reply");
+        if(registration){
+            if(status!="registered-observation"||id!=intent.identity||count!=-1||after!=-1)
+                throw std::runtime_error("delayed ash registration refused");
+        }else if(status=="no-candidate"&&id==-1&&count==-1&&after==-1){
+            std::fprintf(stderr,"NEXT delayed ash: no state-2 target; no timer write\n");
+        }else if(status=="outside-tolerance"&&id>=0&&count>=0&&count<=10000&&count==after&&(count<7||count>13)){
+            std::fprintf(stderr,"NEXT delayed ash: exceeds 3cs; no timer write (id %d countdown %d)\n",id,count);
+        }else if(status=="corrected"&&id>=0&&count>=7&&count<=13&&after==10){
+            return id; // Actual independent selected identity, not the old source.
+        }else throw std::runtime_error("invalid delayed ash resolution");
+        return -1;
+    };
+    if(!r.effectVerifications.insert(intent.request).second)throw std::logic_error("delayed ash duplicate");
+    try{
+        wire(true);it->consumed=true;
+        AConnect(ANowDelayTime(delay-10),[wire,intent,goal,epoch]{
+            int selected=wire(false);
+            if(selected<0){Detail::r().effectVerifications.erase(intent.request);return;}
+            AConnect(ANowDelayTime(1),[selected,intent,goal,epoch]() -> bool {
+                auto& rt=Detail::r();
+                if(rt.current->epoch!=epoch)throw std::logic_error("delayed ash effect epoch changed");
+                for(const auto& fx:rt.current->plantEffects)if(fx.identity==selected){
+                    if(fx.type!=intent.type||fx.tick!=goal-1||rt.current->tick!=goal)
+                        throw std::logic_error("delayed ash actual effect mismatched original target");
+                    rt.effectVerifications.erase(intent.request);return false;
+                }
+                if(rt.current->tick>=goal)throw std::logic_error("delayed ash corrected target effect absent");
+                return true;
+            });
+        });
+    }catch(...){r.effectVerifications.erase(intent.request);throw;}
+    return true;
+}
+inline void StrictAuthorObservedAshTime(APlantType type,int delay){
+#ifdef PVZ_NEXT_STRICT_AUTHOR_PLANTS
+    if(ObserveSameFrameAuthorAsh(type,delay))return;
+#endif
+    auto& r=Detail::r();r.requireFrame();
+    auto proof=Detail::SelectOriginalAshPlacement(r,[&](const auto& x){
+        return x.type==type && r.current->tick>x.tick && r.current->tick-x.tick<=3 && !x.consumed;
+    });
+    if(proof==r.recentAshPlacements.end()||!proof->examined||!proof->previouslyEmpty){
+        if(DelayedStrictAuthorObservedAshTime(type,delay))return;
+        throw std::logic_error("strict ash: no unambiguous recent placement proof");
+    }
+    const auto& p=Detail::ObservedAuthorAshIdentity(*r.current,type,proof->identity);
+    VerifyRecentAshEffectImpl(type,p.Row()+1,p.Col()+1,delay,true,true);
 }
 inline void VerifyObservedAshEffect(APlantType type,int row,int col,int delay){
     VerifyRecentAshEffectImpl(type,row,col,delay,false);

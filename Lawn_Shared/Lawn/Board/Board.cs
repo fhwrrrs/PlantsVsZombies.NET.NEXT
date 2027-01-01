@@ -8,6 +8,136 @@ namespace Lawn
 {
     public/*internal*/ class Board : Widget, ButtonListener
     {
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+        // First-party QA-only observer; never author code or a writable plant slot.
+        private Action<object> QaPlantAllocationObserver;
+        private readonly List<(int tick,object item)> plantJournal=new();
+        private Guid plantJournalOrigin;
+        private long plantJournalEpoch=-1;
+        private bool plantJournalInvalid;
+        // Started only by reviewed first-party empty-board setup, not by worker protocol.
+        private void CapturePlantJournal(object item)
+        {
+            if(plantJournalInvalid)return;
+            if(plantJournal.Count>=65536||mMainCounter<0){plantJournalInvalid=true;plantJournal.Clear();return;}
+            plantJournal.Add((mMainCounter,item));
+        }
+        internal object ReadPlantJournal(int cursor,long epoch,int tick)
+        {
+            if(plantJournalOrigin==Guid.Empty||plantJournalInvalid||QaPlantAllocationObserver==null||
+               qaActiveReleaseGroup!=0||mMainCounter!=tick||cursor<0||cursor>plantJournal.Count||
+               plantJournal.Count-cursor>4096||mPlants.Count>1024)return null;
+            if(plantJournalEpoch<0)plantJournalEpoch=epoch;
+            if(plantJournalEpoch!=epoch){plantJournalInvalid=true;plantJournal.Clear();return null;}
+            string origin=plantJournalOrigin.ToString("N");
+            var journal=plantJournal.Skip(cursor).Select(q=>{
+                var raw=System.Text.Json.JsonSerializer.SerializeToElement(q.item);
+                var e=new Dictionary<string,object>{{"board",origin},{"epoch",epoch},{"tick",q.tick}};
+                foreach(var kv in raw.EnumerateObject()){
+                    if(kv.Value.ValueKind==System.Text.Json.JsonValueKind.Null)continue;
+                    if(kv.Name=="kind"&&kv.Value.GetString()?.StartsWith("invalidate",StringComparison.Ordinal)==true)plantJournalInvalid=true;
+                    e.Add(kv.Name,kv.Value);
+                }
+                return e;
+            }).ToArray();
+            if(plantJournalInvalid){plantJournal.Clear();return null;}
+            return new {ok=true,profile="native-slot-source-v2",board=origin,epoch,tick,held=true,event_cursor=plantJournal.Count,
+                events=journal,allocated=mPlants.Select(p=>new{id=p.ControlId,row=p.mRow,col=p.mPlantCol,type=(int)p.mSeedType,dead=p.mDead,squished=p.mSquished,hp=p.mPlantHealth}).ToArray()};
+        }
+        internal IReadOnlyList<Plant> ReadOriginalDelayedAshOrder(long epoch,int tick)
+        {
+            if(plantJournalOrigin==Guid.Empty||plantJournalInvalid||QaPlantAllocationObserver==null||
+                qaActiveReleaseGroup!=0||mMainCounter!=tick||plantJournalEpoch!=epoch||mPlants.Count>1024)
+                throw new InvalidOperationException("delayed ash requires original native slot journal");
+            if(plantJournal.Count>65536)throw new InvalidOperationException("delayed ash journal capacity");
+            var ids=Lawn.MachineControl.DelayedAshSlotOrder.Replay(
+                plantJournal.Select(x=>System.Text.Json.JsonSerializer.SerializeToElement(x.item)),
+                mPlants.Select(p=>new Lawn.MachineControl.DelayedAshSlotOrder.Current(p.ControlId,p.mRow,p.mPlantCol,(int)p.mSeedType,p.mDead,p.mSquished)));
+            var map=mPlants.ToDictionary(p=>p.ControlId);
+            return ids.Select(id=>map[id]).ToArray();
+        }
+        private int qaPlantAllocationSequence;
+        private int qaReleaseGroup;
+        private int qaActiveReleaseGroup;
+        public void QaPlantAllocationBegin(Action<object> sink)
+        {
+            if (sink==null || QaPlantAllocationObserver!=null || mPlants.Count!=0)
+                throw new InvalidOperationException("must observe from an actual empty native plant array");
+            if(plantJournalOrigin!=Guid.Empty)throw new InvalidOperationException("origin already issued");
+            plantJournalOrigin=Guid.NewGuid();
+            QaPlantAllocationObserver=(o)=>{CapturePlantJournal(o);sink(o);};
+
+            QaPlantAllocationObserver(new { seq=++qaPlantAllocationSequence,kind="origin",count=mPlants.Count });
+        }
+        public void QaPlantAllocationNote(string kind, Plant plant=null)
+        {
+            if (QaPlantAllocationObserver==null)return;
+            if(kind.StartsWith("invalidate",StringComparison.Ordinal)){plantJournalInvalid=true;plantJournal.Clear();}
+
+            QaPlantAllocationObserver(new { seq=++qaPlantAllocationSequence,kind,count=mPlants.Count,
+                group=qaActiveReleaseGroup,id=plant?.ControlId,row=plant?.mRow,col=plant?.mPlantCol,type=plant==null?(int?)null:(int)plant.mSeedType,
+                dead=plant?.mDead,squished=plant?.mSquished,hp=plant?.mPlantHealth });
+        }
+
+        private Action<object> QaZombieAllocationObserver;
+        private readonly List<(int tick,object item)> zombieJournal=new();
+        private Guid zombieJournalOrigin;
+        private long zombieJournalEpoch=-1;
+        private bool zombieJournalInvalid;
+        // Started only by reviewed first-party empty-board setup, not by worker protocol.
+        private void CaptureZombieJournal(object item)
+        {
+            if(zombieJournalInvalid)return;
+            if(zombieJournal.Count>=65536||mMainCounter<0){zombieJournalInvalid=true;zombieJournal.Clear();return;}
+            zombieJournal.Add((mMainCounter,item));
+        }
+        internal object ReadZombieJournal(int cursor,long epoch,int tick)
+        {
+            if(zombieJournalOrigin==Guid.Empty||zombieJournalInvalid||QaZombieAllocationObserver==null||
+               qaActiveZombieReleaseGroup!=0||mMainCounter!=tick||cursor<0||cursor>zombieJournal.Count||
+               zombieJournal.Count-cursor>4096||mZombies.Count>1024)return null;
+            if(zombieJournalEpoch<0)zombieJournalEpoch=epoch;
+            if(zombieJournalEpoch!=epoch){zombieJournalInvalid=true;zombieJournal.Clear();return null;}
+            string origin=zombieJournalOrigin.ToString("N");
+            var journal=zombieJournal.Skip(cursor).Select(q=>{
+                var raw=System.Text.Json.JsonSerializer.SerializeToElement(q.item);
+                var e=new Dictionary<string,object>{{"board",origin},{"epoch",epoch},{"tick",q.tick}};
+                foreach(var kv in raw.EnumerateObject()){
+                    if(kv.Value.ValueKind==System.Text.Json.JsonValueKind.Null)continue;
+                    if(kv.Name=="kind"&&kv.Value.GetString()?.StartsWith("invalidate",StringComparison.Ordinal)==true)zombieJournalInvalid=true;
+                    e.Add(kv.Name,kv.Value);
+                }
+                return e;
+            }).ToArray();
+            if(zombieJournalInvalid){zombieJournal.Clear();return null;}
+            return new {ok=true,profile="native-zombie-slot-source-v1",board=origin,epoch,tick,held=true,event_cursor=zombieJournal.Count,
+                events=journal,allocated=mZombies.Select(p=>new{id=p.ControlId,row=p.mRow,fromWave=p.mFromWave,type=(int)p.mZombieType,dead=p.mDead,hp=p.mBodyHealth,dying=p.IsDeadOrDying(),headless=!p.mHasHead,phase=(int)p.mZombiePhase,active=!p.mDead&&!p.IsDeadOrDying()}).ToArray()};
+        }
+        private int qaZombieAllocationSequence;
+        private int qaZombieReleaseGroup;
+        private int qaActiveZombieReleaseGroup;
+        public void QaZombieAllocationBegin(Action<object> sink)
+        {
+            if (sink==null || QaZombieAllocationObserver!=null || mZombies.Count!=0)
+                throw new InvalidOperationException("must observe from an actual empty native zombie array");
+            if(zombieJournalOrigin!=Guid.Empty)throw new InvalidOperationException("origin already issued");
+            if(plantJournalOrigin==Guid.Empty||plantJournalInvalid)throw new InvalidOperationException("zombie origin requires same proven empty Board");
+            zombieJournalOrigin=plantJournalOrigin;
+            QaZombieAllocationObserver=(o)=>{CaptureZombieJournal(o);sink(o);};
+
+            QaZombieAllocationObserver(new { seq=++qaZombieAllocationSequence,kind="origin",count=mZombies.Count });
+        }
+        public void QaZombieAllocationNote(string kind, Zombie zombie=null)
+        {
+            if (QaZombieAllocationObserver==null)return;
+            if(kind.StartsWith("invalidate",StringComparison.Ordinal)){zombieJournalInvalid=true;zombieJournal.Clear();}
+
+            QaZombieAllocationObserver(new { seq=++qaZombieAllocationSequence,kind,count=mZombies.Count,
+                group=qaActiveZombieReleaseGroup,id=zombie?.ControlId,row=zombie?.mRow,fromWave=zombie?.mFromWave,type=zombie==null?(int?)null:(int)zombie.mZombieType,
+                dead=zombie?.mDead,hp=zombie?.mBodyHealth });
+        }
+
+#endif
         public bool LoadFromFile(Sexy.Buffer b)
         {
             if (mApp.IsLastStandPoolEndless() &&
@@ -124,6 +254,9 @@ namespace Lawn
             mPlanternOrBloverUsed = b.ReadBoolean();
             PickBackground();
             int num6 = b.ReadLong();
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            QaPlantAllocationNote("invalidate-cleared");
+#endif
             mPlants.Clear();
             for (int n = 0; n < num6; n++)
             {
@@ -134,6 +267,9 @@ namespace Lawn
                     mChallenge.IZombieSetupPlant(newPlant);
                 }
                 mPlants.Add(newPlant);
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            QaPlantAllocationNote("allocated",newPlant);
+#endif
             }
             mPlantsEaten = b.ReadLong();
             mPlantsShoveled = b.ReadLong();
@@ -181,6 +317,9 @@ namespace Lawn
             mZombieHealthToNextWave = b.ReadLong();
             mZombieHealthWaveStart = b.ReadLong();
             int num11 = b.ReadLong();
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            QaZombieAllocationNote("invalidate-cleared");
+#endif
             mZombies.Clear();
             mZombiesRow1.Clear();
             mZombiesRow2.Clear();
@@ -465,11 +604,17 @@ namespace Lawn
             {
                 mZombies[i].PrepareForReuse();
             }
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            QaZombieAllocationNote("invalidate-cleared");
+#endif
             mZombies.Clear();
             for (int j = 0; j < mPlants.Count; j++)
             {
                 mPlants[j].PrepareForReuse();
             }
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            QaPlantAllocationNote("invalidate-cleared");
+#endif
             mPlants.Clear();
             for (int k = 0; k < mProjectiles.Count; k++)
             {
@@ -2350,7 +2495,10 @@ namespace Lawn
                         }
                         if (value_type == '-')
                         {
-                            mPlants.Clear();
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+                            QaPlantAllocationNote("invalidate-cleared");
+#endif
+            mPlants.Clear();
                             mApp.mPlayerInfo.mNumPottedPlants = 0;
                             return;
                         }
@@ -3746,14 +3894,42 @@ namespace Lawn
 
         public void ProcessDeleteQueue()
         {
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            bool traceRelease = QaPlantAllocationObserver!=null && mPlants.Any(p=>p.mDead);
+            if(traceRelease)
+            {
+                if(qaActiveReleaseGroup!=0)throw new InvalidOperationException("nested QA release group");
+                qaActiveReleaseGroup=++qaReleaseGroup;
+                QaPlantAllocationObserver(new {seq=++qaPlantAllocationSequence,kind="release-begin",count=mPlants.Count,
+                    group=qaActiveReleaseGroup,ids=mPlants.Where(p=>p.mDead).Reverse().Select(p=>p.ControlId).ToArray()});
+            }
+#endif
             for (int i = mPlants.Count - 1; i >= 0; i--)
             {
                 if (mPlants[i].mDead)
                 {
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+                    QaPlantAllocationNote("release",mPlants[i]);
+#endif
                     mPlants[i].PrepareForReuse();
                     mPlants.RemoveAt(i);
                 }
             }
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            if(traceRelease)
+            {
+                QaPlantAllocationObserver(new {seq=++qaPlantAllocationSequence,kind="release-end",count=mPlants.Count,
+                    group=qaActiveReleaseGroup});
+                qaActiveReleaseGroup=0;
+            }
+            bool traceZombieRelease=QaZombieAllocationObserver!=null&&mZombies.Any(z=>z.mDead);
+            if(traceZombieRelease){
+                if(qaActiveZombieReleaseGroup!=0){QaZombieAllocationNote("invalidate-nested-release");}
+                qaActiveZombieReleaseGroup=++qaZombieReleaseGroup;
+                QaZombieAllocationObserver(new {seq=++qaZombieAllocationSequence,kind="release-begin",count=mZombies.Count,
+                     group=qaActiveZombieReleaseGroup,ids=mZombies.Where(z=>z.mDead).Reverse().Select(z=>z.ControlId).ToArray()});
+            }
+#endif
             for (int j = mZombies.Count - 1; j >= 0; j--)
             {
                 if (mZombies[j].mDead)
@@ -3771,10 +3947,19 @@ namespace Lawn
                         List<Zombie> zombiesInRow2 = GetZombiesInRow(mZombies[j].mRow);
                         zombiesInRow2.Remove(mZombies[j]);
                     }
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+                    QaZombieAllocationNote("release",mZombies[j]);
+#endif
                     mZombies[j].PrepareForReuse();
                     mZombies.RemoveAt(j);
                 }
             }
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            if(traceZombieRelease){
+                QaZombieAllocationObserver(new {seq=++qaZombieAllocationSequence,kind="release-end",count=mZombies.Count,group=qaActiveZombieReleaseGroup});
+                qaActiveZombieReleaseGroup=0;
+            }
+#endif
             for (int l = mProjectiles.Count - 1; l >= 0; l--)
             {
                 if (mProjectiles[l].mDead)
@@ -6230,6 +6415,9 @@ namespace Lawn
             InvalidateStockFactionScan();
 #endif
             mZombies.Add(aZombie);
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            QaZombieAllocationNote("allocated",aZombie);
+#endif
             if (aZombie.mZombieType == ZombieType.Boss)
             {
                 for (int i = 0; i < 6; i++)
@@ -6249,6 +6437,9 @@ namespace Lawn
             InvalidateStockFactionScan();
 #endif
             mZombies.Add(aZombie);
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            QaZombieAllocationNote("allocated",aZombie);
+#endif
             List<Zombie> zombiesInRow = GetZombiesInRow(row);
             zombiesInRow.Add(aZombie);
         }
@@ -8949,6 +9140,9 @@ namespace Lawn
             newPlant.mIsOnBoard = true;
             newPlant.PlantInitialize(theGridX, theGridY, theSeedType, theImitaterType);
             mPlants.Add(newPlant);
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            QaPlantAllocationNote("allocated",newPlant);
+#endif
             return newPlant;
         }
 

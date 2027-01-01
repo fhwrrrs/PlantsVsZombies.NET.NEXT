@@ -17,6 +17,18 @@ internal sealed class AutoCollect
     private int interval=DefaultInterval,mask=DefaultMask;
     private Board board;
     private int lastChecked=-1;
+    private long lastEpoch=-1;
+    // Keep failed ordinary hit tests local to this collector. One attempted
+    // click per scan still applies; other eligible visible items can advance.
+    // Actual object identity avoids carrying a retry delay onto a reused ID.
+    private sealed class FailedAttempt(long until,long at,long seen)
+    {
+        internal readonly long Until=until,At=at;
+        internal long Seen=seen;
+    }
+    private const int FreshQuota=4;
+    private readonly Dictionary<Coin,FailedAttempt> retryHistory=new(ReferenceEqualityComparer.Instance);
+    private int freshStreak;
     private long attempted,collected,skippedBusy,scans;
     private readonly long[] counts=new long[23];
     private readonly Queue<Receipt> receipts=new();
@@ -37,6 +49,7 @@ internal sealed class AutoCollect
 
     internal void Configure(int enable,int ticks,int kinds)
     {
+        if(Enabled!=(enable!=0)||interval!=ticks||mask!=kinds){retryHistory.Clear();freshStreak=0;}
         Enabled=enable!=0;interval=ticks;mask=kinds;
     }
 
@@ -68,9 +81,9 @@ internal sealed class AutoCollect
         if(!Enabled||mask==0||!active||app==null)return;
         Board b=app.mBoard;
         if(b==null)return;
-        if(!ReferenceEquals(board,b)||tick<lastChecked)
+        if(!ReferenceEquals(board,b)||epoch!=lastEpoch||tick<lastChecked)
         {
-            board=b;lastChecked=-1;
+            board=b;lastEpoch=epoch;lastChecked=-1;retryHistory.Clear();freshStreak=0;
         }
         if(lastChecked==tick)return;
         lastChecked=tick;
@@ -83,25 +96,61 @@ internal sealed class AutoCollect
         {skippedBusy++;return;}
 
         scans++;
-        if(b.mCoins.Count==0)return;
+        if(b.mCoins.Count==0){retryHistory.Clear();freshStreak=0;return;}
         var canSee=makeVisible?.Invoke(app,b);
-        Coin candidate=null;
+        Coin firstFreshSun=null,lastFreshOther=null,oldestRetry=null;
+        long oldestAt=long.MaxValue;
         foreach(var c in b.mCoins)
         {
-            if(!Eligible(c,mask)||(canSee!=null&&!canSee(c)))continue;
+            if(c==null||c.mDead||c.mIsBeingCollected)continue;
+            retryHistory.TryGetValue(c,out var failure);
+            if(failure!=null)failure.Seen=scans;
+            if(!Eligible(c,mask)||(canSee!=null&&!canSee(c))||
+                c.mPosX<0||c.mPosY<70)continue;
             float cx=(c.mPosX+c.mWidth/2f)*Constants.S,cy=(c.mPosY+c.mHeight/2f)*Constants.S;
             if(!float.IsFinite(cx)||!float.IsFinite(cy)||cx<0||cy<0||cx>=b.mWidth||cy>=b.mHeight)continue;
-            candidate=c;
-            if(OriginalType(c.mType) is >=4 and <=6)break;
+            if(failure!=null)
+            {
+                // Retain knowledge of the last failed attempt AFTER its
+                // retry deadline; simply deleting it recreates starvation
+                // if five blocked suns rotate ahead of a fresh sixth drop.
+                if(failure.Until<=tick&&failure.At<oldestAt)
+                {oldestAt=failure.At;oldestRetry=c;}
+                continue;
+            }
+            if(OriginalType(c.mType) is >=4 and <=6)firstFreshSun??=c;
+            else lastFreshOther=c;
         }
-        if(candidate==null||candidate.mPosX<0||candidate.mPosY<70)return;
+        // Keep only live references in this board. One pass over the
+        // native list marks them; removed/collected items cannot accumulate.
+        if(retryHistory.Count!=0)
+        {
+            List<Coin> stale=null;
+            foreach(var pair in retryHistory)if(pair.Value.Seen!=scans)(stale??=new()).Add(pair.Key);
+            if(stale!=null)foreach(var c in stale)retryHistory.Remove(c);
+        }
+        Coin fresh=firstFreshSun??lastFreshOther;
+        // Original fresh priority is first sun, otherwise last eligible
+        // ordinary drop. Give a due retry one scan after at most four fresh
+        // attempts so a formerly blocked object can recover even in a stream
+        // of new coins. Retry order is least recently attempted.
+        bool retry=oldestRetry!=null&&(fresh==null||freshStreak>=FreshQuota);
+        Coin candidate=retry?oldestRetry:fresh;
+        if(candidate==null)return;
+        freshStreak=retry?0:Math.Min(FreshQuota,freshStreak+1);
         int type=OriginalType(candidate.mType);float x=candidate.mPosX,y=candidate.mPosY;
         int id=candidate.ControlId;
         attempted++;
         string result=click(app,candidate);
         var receipt=new Receipt(attempted,epoch,tick,id,type,candidate.mType.ToString(),x,y,result);
         receipts.Enqueue(receipt);if(receipts.Count>MaxReceipts)receipts.Dequeue();
-        if(result=="collected"){collected++;counts[type-1]++;last=receipt;}
+        if(result=="collected"){retryHistory.Remove(candidate);collected++;counts[type-1]++;last=receipt;}
+        else if(result is "occluded" or "collect-unconfirmed" or "collect-unavailable")
+        {
+            // Transient occlusion is NOT a successful pickup. Do not click
+            // another item in this same scan, but avoid starving it next time.
+            retryHistory[candidate]=new FailedAttempt((long)tick+5L*interval,tick,scans);
+        }
     }
 }
 #endif

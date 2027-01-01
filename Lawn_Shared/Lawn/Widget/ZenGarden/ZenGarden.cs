@@ -676,6 +676,9 @@ namespace Lawn
         {
             LeaveGarden();
             mBoard.ClearAdvice(AdviceType.None);
+#if PVZ_MACHINE_CONTROL && PVZ_AVZ_PRIVATE_COMPAT
+            mBoard.QaPlantAllocationNote("invalidate-cleared");
+#endif
             mBoard.mPlants.Clear();
             mBoard.mCoins.Clear();
             mApp.mEffectSystem.EffectSystemFreeAll();
